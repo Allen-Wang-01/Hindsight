@@ -95,12 +95,6 @@ New Postgres access goes through Drizzle (`backend/db/client.ts`, exported as `p
 - Frontend: Vercel (`vercel.json` at root)
 - Backend: Fly.io (`backend/fly.toml`, `backend/Dockerfile`)
 
-## Python Environment
-- This project uses a Python virtual environment located at `analytics/.venv` (Python 3.11).
-- **Always run Python through the venv interpreter by absolute path:** `/Users/wangboqin/Desktop/ai-note-assistant/analytics/.venv/bin/python` (the same applies to `pip`: `.../analytics/.venv/bin/python -m pip`). This includes one-off commands and inline `-c` snippets.
-- Never call bare `python` / `python3` / `pip`: depending on the working directory they resolve to a system interpreter (e.g. `/Library/Frameworks/Python.framework/Versions/3.7`), not the venv.
-- Never install packages into, or change the configuration of, any Python outside `analytics/.venv`.
-
 ## Workflow Rules (follow these for every code change)
 
 Before writing or modifying any code, always follow this process:

@@ -113,7 +113,7 @@ function _write(level, context, stage, fields = {}, fileKey = null) {
 /**
  * Create a general-purpose logger.
  * 
- * @param {string} context module name, e.g. 'report-ai', 'python-runner'
+ * @param {string} context module name, e.g. 'db', 'shutdown'
  * @param {string=} fileKey dev only - logs also written to backend/logs/<fileKey>.log
  */
 
