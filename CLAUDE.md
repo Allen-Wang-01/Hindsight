@@ -84,6 +84,12 @@ New Postgres access goes through Drizzle (`backend/db/client.ts`, exported as `p
 - New table names must not reuse a legacy table name: `note_embeddings`, `cognitive_units`, `period_reports`, `saved_memories`, `llm_traces`.
 - Check connectivity with `npx tsx scripts/checkDb.ts` (from `backend/`).
 
+## Business Clock
+
+- Business time (idle days, due dates, feed generation) comes from `now()` in `backend/lib/clock.ts`. Do not call `new Date()` / `Date.now()` directly for it.
+- Exception: measuring elapsed time (latency, timeouts, deadlines) keeps using real time. Existing timing in the agent loop and runRegistry stays as is.
+- Tests override it with `setClockForTests(fn)` and restore with `resetClock()`.
+
 ## Deployment
 
 - Frontend: Vercel (`vercel.json` at root)
