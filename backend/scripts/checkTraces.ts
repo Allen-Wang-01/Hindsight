@@ -405,7 +405,7 @@ async function replayRun(id?: string): Promise<void> {
         runId = latest
     }
 
-    let rows = await fetchRunRows(runId)
+    const rows = await fetchRunRows(runId)
     if (rows.length === 0) {
         if (await listRunsForRecord(runId)) return
         console.log(`(no rows for run_id or record_id "${runId}")`)

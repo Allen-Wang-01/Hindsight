@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import { useAppSelector } from '../redux/hooks';
 import LoadingScreen from './LoadingScreen';
 import { useDemoLogin } from '../hooks/useDemoLogin';
+import { getApiErrorMessage } from '../utils/apiErrorMessage';
 
 const Login: React.FC = () => {
     const [email, setEmail] = useState("");
@@ -30,7 +31,7 @@ const Login: React.FC = () => {
 
     const onSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
-        let newErrors: typeof errors = {}
+        const newErrors: typeof errors = {}
         if (!validateEmail(email)) {
             newErrors.email = "Please enter the valid email"
         }
@@ -50,8 +51,8 @@ const Login: React.FC = () => {
                 const { user, accessToken } = response.data
                 dispatch(login({ user, accessToken }))
                 navigate('/home')
-            } catch (error: any) {
-                const errorMessage = error.response?.data?.message || 'Login failed. Please try again'
+            } catch (error) {
+                const errorMessage = getApiErrorMessage(error, 'Login failed. Please try again')
                 setErrors({ server: errorMessage })
                 toast.error(errorMessage)
             }

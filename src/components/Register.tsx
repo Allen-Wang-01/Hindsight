@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import api from '../api/axios';
 import LoadingScreen from './LoadingScreen';
 import { useDemoLogin } from '../hooks/useDemoLogin';
+import { getApiErrorMessage } from '../utils/apiErrorMessage';
 
 
 const Register: React.FC = () => {
@@ -75,8 +76,8 @@ const Register: React.FC = () => {
                 const { user, accessToken } = response.data
                 dispatch(login({ user, accessToken }))
                 navigate('/home')
-            } catch (error: any) {
-                const errorMessage = error.response?.data?.message || 'Registration failed. Please try again.'
+            } catch (error) {
+                const errorMessage = getApiErrorMessage(error, 'Registration failed. Please try again.')
                 setErrors({
                     server: errorMessage
                 })

@@ -10,9 +10,9 @@ const api = axios.create({
 })
 
 let isRefreshing = false
-let failedQueue: any[] = []
+let failedQueue: { resolve: (token: string) => void; reject: (error: unknown) => void }[] = []
 
-const processQueue = (error: any, token: string | null = null) => {
+const processQueue = (error: unknown, token: string | null = null) => {
     failedQueue.forEach((prom) => {
         if (token) prom.resolve(token)
         else prom.reject(error)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api from '../api/axios'
+import { getApiErrorMessage } from '../utils/apiErrorMessage'
 
 /**
  * Starts an agent run and accumulates its SSE events into a trajectory.
@@ -266,8 +267,8 @@ export const useAgentStream = () => {
             setRunId(data.runId)
             moveTo('running')
             subscribe(data.runId)
-        } catch (err: any) {
-            setError(err?.response?.data?.error ?? 'Could not start the run')
+        } catch (err) {
+            setError(getApiErrorMessage(err, 'Could not start the run', 'error'))
             moveTo('error')
         }
     }, [closeStream, moveTo, subscribe])
