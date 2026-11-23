@@ -1,7 +1,8 @@
 import express from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import User from '../models/User.js'
+import { z } from 'zod'
+import * as userRepository from '../repositories/userRepository.js'
 import { env } from '../config/env.js'
 const router = express.Router()
 import { loginWithCredentials } from '../services/authService.js'
@@ -9,6 +10,12 @@ import {
     hashRefreshToken,
     verifyRefreshToken,
 } from '../lib/refreshTokenHash.js'
+
+const registerSchema = z.object({
+    username: z.string().trim().min(1, 'Please provide username, email and password'),
+    email: z.string().trim().pipe(z.email('Please provide a valid email')),
+    password: z.string().min(6, 'Password must be at least 6 characters'),
+})
 
 const REFRESH_COOKIE_OPTIONS = {
     httpOnly: true,
@@ -28,47 +35,52 @@ router.post('/register', async (req, res) => {
             return res.status(400).json({ message: 'Please provide username, email and password' })
         }
 
+        const parsed = registerSchema.safeParse({ username, email, password })
+        if (!parsed.success) {
+            return res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Invalid input' })
+        }
+
         //check if the user exists
-        const existingUser = await User.findOne({ $or: [{ email }, { username }] })
-        if (existingUser) {
+        const exists = await userRepository.existsByEmailOrUsername(parsed.data.email, parsed.data.username)
+        if (exists) {
             return res.status(400).json({ message: 'Username or email already exists' })
         }
         // hash the password
         const salt = await bcrypt.genSalt(10)
-        const hashedPassword = await bcrypt.hash(password, salt)
+        const passwordHash = await bcrypt.hash(parsed.data.password, salt)
         //create new user
-        const user = new User({
-            username,
-            email,
-            password: hashedPassword,
+        const user = await userRepository.create({
+            username: parsed.data.username,
+            email: parsed.data.email,
+            passwordHash,
         })
-        //save user data to the database
-        await user.save()
 
         //auto login
         const accessToken = jwt.sign(
-            { userId: user._id, username: user.username },
+            { userId: user.id, username: user.username },
             process.env.ACCESS_TOKEN_SECRET,
             { expiresIn: '15m' }
         )
 
         const refreshToken = jwt.sign(
-            { userId: user._id },
+            { userId: user.id },
             process.env.REFRESH_TOKEN_SECRET,
             { expiresIn: '7d' }
         )
-        user.refreshToken = hashRefreshToken(refreshToken)
-
-        await user.save()
+        await userRepository.setRefreshTokenHash(user.id, hashRefreshToken(refreshToken))
 
         res.cookie('refreshToken', refreshToken, REFRESH_COOKIE_OPTIONS)
 
         res.status(201).json({
             message: 'User registered successfully',
-            user: { id: user._id, username: user.username, email: user.email },
+            user: { id: user.id, username: user.username, email: user.email },
             accessToken,
         })
     } catch (error) {
+        // a concurrent register can pass the exists check and still hit the unique constraint
+        if (error instanceof userRepository.UserConflictError) {
+            return res.status(400).json({ message: 'Username or email already exists' })
+        }
         console.error('Registration error: ', error)
         res.status(500).json({ message: 'Server error' })
     }
@@ -87,7 +99,7 @@ router.post('/login', async (req, res) => {
         //return tokens
         res.json({
             accessToken,
-            user: { id: user._id, username: user.username, email: user.email }
+            user: { id: user.id, username: user.username, email: user.email }
         })
     } catch (error) {
         if (error.message === 'MISSING_CREDENTIALS') {
@@ -118,7 +130,7 @@ router.post('/demo-login', async (req, res) => {
 
         res.json({
             accessToken,
-            user: { id: user._id, username: user.username, email: user.email },
+            user: { id: user.id, username: user.username, email: user.email },
             demo: true,
         });
     } catch (error) {
@@ -139,28 +151,27 @@ router.post('/refresh', async (req, res) => {
         const decoded = jwt.verify(refreshToken, process.env.REFRESH_TOKEN_SECRET)
 
         //constant-time hash comparison against stored hash
-        const user = await User.findById(decoded.userId)
-        if (!user || !verifyRefreshToken(refreshToken, user.refreshToken)) {
+        const user = await userRepository.findById(decoded.userId)
+        if (!user || !user.refreshTokenHash || !verifyRefreshToken(refreshToken, user.refreshTokenHash)) {
             return res.status(403).json({ message: 'Invalid refresh token' })
         }
 
         //rotate: issue new access token and new refresh token
         const newAccessToken = jwt.sign(
-            { userId: user._id, username: user.username },
+            { userId: user.id, username: user.username },
             process.env.ACCESS_TOKEN_SECRET,
             { expiresIn: '15m' }
         )
         const newRefreshToken = jwt.sign(
-            { userId: user._id },
+            { userId: user.id },
             process.env.REFRESH_TOKEN_SECRET,
             { expiresIn: '7d' }
         )
 
-        user.refreshToken = hashRefreshToken(newRefreshToken)
-        await user.save()
+        await userRepository.setRefreshTokenHash(user.id, hashRefreshToken(newRefreshToken))
 
         res.cookie('refreshToken', newRefreshToken, REFRESH_COOKIE_OPTIONS)
-        res.json({ accessToken: newAccessToken, user: { id: user._id, username: user.username, email: user.email } })
+        res.json({ accessToken: newAccessToken, user: { id: user.id, username: user.username, email: user.email } })
     } catch (error) {
         if (error.name === 'TokenExpiredError') {
             return res.status(403).json({ message: 'Refresh token expired' })
@@ -181,10 +192,7 @@ router.post('/logout', async (req, res) => {
     });
 
     if (token) {
-        await User.updateOne(
-            { refreshToken: hashRefreshToken(token) },
-            { $set: { refreshToken: null } }
-        );
+        await userRepository.clearRefreshTokenByHash(hashRefreshToken(token));
     }
 
     res.json({ message: 'Logged out successfully' });

@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import User from '../models/User.js';
+import { findById as findUserById } from '../repositories/userRepository.js';
 import OAuthClient from '../models/OAuthClient.js';
 import { verifyRefreshToken } from '../lib/refreshTokenHash.js';
 import {
@@ -90,12 +90,12 @@ async function getLoggedInUser(req: Request): Promise<LoggedInUser | null> {
             process.env.REFRESH_TOKEN_SECRET as string,
         ) as { userId: string };
 
-        const user = await User.findById(decoded.userId);
-        if (!user || !user.refreshToken) return null;
-        if (!verifyRefreshToken(refreshToken, user.refreshToken)) return null;
+        const user = await findUserById(decoded.userId);
+        if (!user || !user.refreshTokenHash) return null;
+        if (!verifyRefreshToken(refreshToken, user.refreshTokenHash)) return null;
 
         return {
-            id: String(user._id),
+            id: user.id,
             email: user.email,
             username: user.username,
         };

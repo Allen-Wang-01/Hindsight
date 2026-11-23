@@ -12,16 +12,14 @@ import request from 'supertest';
 const REDIRECT = 'https://claude.ai/callback';
 const CLIENT_ID = 'mcp_client_test';
 
-// Mongo models + login deps mocked so we can drive the handler to the CSRF gate.
+// Models, user repository + login deps mocked so we can drive the handler to the CSRF gate.
 vi.mock('../../models/OAuthClient.js', () => ({
     default: { findOne: vi.fn(() => Promise.resolve({ clientId: CLIENT_ID, redirectUris: [REDIRECT] })) },
 }));
-vi.mock('../../models/User.js', () => ({
-    default: {
-        findById: vi.fn(() =>
-            Promise.resolve({ _id: 'user_123', email: 'u@example.com', username: 'u', refreshToken: 'stored-hash' }),
-        ),
-    },
+vi.mock('../../repositories/userRepository.js', () => ({
+    findById: vi.fn(() =>
+        Promise.resolve({ id: 'user_123', email: 'u@example.com', username: 'u', refreshTokenHash: 'stored-hash' }),
+    ),
 }));
 vi.mock('../../lib/refreshTokenHash.js', () => ({
     verifyRefreshToken: vi.fn(() => true),
