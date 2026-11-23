@@ -76,15 +76,24 @@ Backend env vars (`.env.development` / `.env.production`): `MONGODB_URI`, `OPENA
 
 Frontend: `VITE_API_BASE_URL` (set to backend URL in production; dev uses Vite proxy so can be omitted).
 
+## Database (Drizzle)
+
+New Postgres access goes through Drizzle (`backend/db/client.ts`, exported as `pg`; connects via `DATABASE_URL`). Schema lives in `backend/db/schema/`, migrations in `backend/db/migrations/`.
+
+- Only use `npm run db:generate` + `npm run db:migrate`. **Never run `drizzle-kit push` or `drizzle-kit pull`**: the database is shared with production and still holds legacy tables, and `push` diffs the whole database and may propose dropping tables it doesn't know.
+- New table names must not reuse a legacy table name: `note_embeddings`, `cognitive_units`, `period_reports`, `saved_memories`, `llm_traces`.
+- Check connectivity with `npx tsx scripts/checkDb.ts` (from `backend/`).
+
 ## Deployment
 
 - Frontend: Vercel (`vercel.json` at root)
 - Backend: Fly.io (`backend/fly.toml`, `backend/Dockerfile`)
 
 ## Python Environment
-- This project uses a Python virtual environment located at `analytics/.venv`.
-- Both `python` and `python3` are auto-detected and point to this virtual environment, so no manual activation is normally required.
-- If for any reason the virtual environment is not picked up automatically, activate it first with `source analytics/.venv/bin/activate`, or run scripts directly via `analytics/.venv/bin/python`.
+- This project uses a Python virtual environment located at `analytics/.venv` (Python 3.11).
+- **Always run Python through the venv interpreter by absolute path:** `/Users/wangboqin/Desktop/ai-note-assistant/analytics/.venv/bin/python` (the same applies to `pip`: `.../analytics/.venv/bin/python -m pip`). This includes one-off commands and inline `-c` snippets.
+- Never call bare `python` / `python3` / `pip`: depending on the working directory they resolve to a system interpreter (e.g. `/Library/Frameworks/Python.framework/Versions/3.7`), not the venv.
+- Never install packages into, or change the configuration of, any Python outside `analytics/.venv`.
 
 ## Workflow Rules (follow these for every code change)
 

@@ -9,7 +9,9 @@
     "dev": "tsx watch server.js",
     "typecheck": "tsc",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +23,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^25.9.3",
     "@types/supertest": "^7.2.0",
+    "drizzle-kit": "^0.31.11",
     "nodemon": "^3.1.10",
     "supertest": "^7.2.2",
     "vitest": "^4.1.9"
@@ -34,6 +37,7 @@
     "cors": "^2.8.5",
     "cross-env": "^10.1.0",
     "dotenv": "^16.6.1",
+    "drizzle-orm": "^0.45.4",
     "express": "^5.1.0",
     "express-rate-limit": "^8.2.1",
     "ioredis": "^5.8.2",
@@ -43,6 +47,7 @@
     "node-cron": "^4.2.1",
     "node-fetch": "^2.7.0",
     "openai": "^6.8.1",
+    "postgres": "^4.1.1",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3",
     "zod": "^4.2.1"
