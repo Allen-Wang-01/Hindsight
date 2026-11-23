@@ -92,7 +92,7 @@ export const fixtureInputs: FixtureInput[] = dataset.inputs
 
 // ---- Tuning constants ----
 
-/** Retrieval floor, mirroring vectorSearch.js. Below this, a record is not a hit. */
+/** Retrieval floor: below this similarity, a record is not a hit. */
 const MATCH_THRESHOLD = 0.7
 
 /** Max hits handed back. Deliberately not exposed to the model — phase 5 compares
