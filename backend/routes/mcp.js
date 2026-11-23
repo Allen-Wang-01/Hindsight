@@ -1,11 +1,9 @@
 import express from 'express';
 import authMiddleware from '../middleware/authMiddleware.js' // Existing web auth (access token) — for connection management
-import { mcpAuthMiddleware } from '../middleware/mcpAuth.js'; // New MCP-specific auth
 import { mcpRegisterRateLimiter, mcpTokenRateLimiter } from '../middleware/rateLimiters.js';
 import { registerClient, authorize, authorizeDecision } from '../controllers/oauthController.js';
 import { handleToken, revokeTokenEndpoint } from '../controllers/oauthTokenController.js';
 import { listConnections, revokeAllConnections } from '../controllers/mcpConnectionsController.js';
-import { handleMcpRequest } from '../mcp/server.js';
 
 const router = express.Router();
 
@@ -34,23 +32,15 @@ router.post('/revoke', mcpTokenRateLimiter, express.urlencoded({ extended: true 
 router.get('/connections', authMiddleware, listConnections);
 router.post('/connections/revoke-all', authMiddleware, revokeAllConnections);
 
-// -------------------------------------------------
-// 2. The MCP protocol endpoint itself
-//    - Authenticated by the MCP-specific Bearer token
-//    - Claude posts JSON-RPC messages here
-//    - Streamable HTTP supports both POST (requests) and GET (server→client streams)
-// -------------------------------------------------
-router.post('/', mcpAuthMiddleware, handleMcpRequest);
-router.get('/', mcpAuthMiddleware, handleMcpRequest);
-router.delete('/', mcpAuthMiddleware, handleMcpRequest);
+// The MCP protocol endpoint (POST/GET/DELETE /) was removed with the legacy note tools.
 
 export default router;
 
 // =====================================================
-// Mount in the main app:
+// Not mounted until the MCP decision. To mount:
 //
 // import mcpRouter from './routes/mcp.js';
-// app.use('/mcp', mcpRouter);
+// app.use('/api/mcp', mcpRouter);
 //
 // Resulting endpoints:
 //   POST /mcp/register               → dynamic client registration
@@ -60,7 +50,4 @@ export default router;
 //   POST /mcp/revoke                 → RFC 7009 token revocation
 //   GET  /mcp/connections            → list user's MCP connections (web auth)
 //   POST /mcp/connections/revoke-all → revoke all connections (web auth)
-//   POST /mcp                        → Claude posts JSON-RPC requests
-//   GET  /mcp                        → Claude opens server-sent streams
-//   DELETE /mcp                      → Claude closes sessions
 // =====================================================

@@ -2,15 +2,13 @@
  * Graceful shutdown on SIGTERM / SIGINT.
  *
  * Stops accepting connections, aborts the agent runs in flight so each one
- * closes out its trace, lets the BullMQ workers finish what they are holding,
- * then exits. A second signal exits immediately.
+ * closes out its trace, closes the Postgres pool, then exits. A second signal
+ * exits immediately.
  */
 import type { Server } from 'http'
-import mongoose from 'mongoose'
 import { abortAllRuns } from '../agent/runRegistry.js'
+import { closeDb } from '../db/client.js'
 import { createLogger } from '../utils/logger.js'
-import { aiWorkerController } from '../workers/aiWorkerController.js'
-import { reportWorkerController } from '../workers/reportWorkerController.js'
 
 const log = createLogger('shutdown')
 
@@ -51,13 +49,8 @@ async function handleSignal(signal: string, server: Server): Promise<void> {
         await abortAllRuns()
         server.closeIdleConnections?.()
 
-        await Promise.all([
-            aiWorkerController.shutdown({ ifIdle: false }),
-            reportWorkerController.shutdown({ ifIdle: false }),
-        ])
-
         await serverClosed
-        await mongoose.connection.close()
+        await closeDb()
     } catch (err) {
         log.error('shutdown_error', {
             error: err instanceof Error ? err.message : String(err),
