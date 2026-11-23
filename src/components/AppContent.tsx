@@ -1,30 +1,22 @@
-import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { Routes, Route } from 'react-router-dom';
+import { useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '../redux/hooks';
 import { Navigate } from 'react-router-dom';
 import { login, setLoading } from '../redux/slices/authSlice';
 import api from '../api/axios';
-import Sidebar from './Sidebar';
-import SidebarToggle from './SiderbarToggle';
-import MainContent from './MainContent';
-import ReportPage from './ReportPage';
 import Login from './Login';
 import Register from './Register';
-import NotePage from './NotePage';
-import MemoryPage from './MemoryPage';
 import ProtectedRoute from './ProtectedRoute';
 import styles from '../styles/Main.module.scss'
 import LandingPage from '../pages/Landing/LandingPage'
+import HomePage from '../pages/Home/HomePage'
 import AgentDemoPage from '../pages/AgentDemo/AgentDemoPage'
 
 
 
 const AppContent = () => {
     const dispatch = useAppDispatch()
-    const location = useLocation()
-    const navigate = useNavigate()
     const { isAuthenticated } = useAppSelector((state) => state.auth)
-    const [isSidebarOpen, setIsSidebarOpen] = useState(false)
 
     useEffect(() => {
         let isMounted = true;
@@ -60,48 +52,9 @@ const AppContent = () => {
         };
     }, []);
 
-    const hideSidebar = !isAuthenticated ||
-        location.pathname === '/login' ||
-        location.pathname === '/register' ||
-        location.pathname === "/"
-
-
-    const toggleSidebar = () => {
-        setIsSidebarOpen(!isSidebarOpen)
-    }
-
-    const closeSidebar = () => {
-        setIsSidebarOpen(false)
-    }
-
     return (
         <div className={styles.appContainer}>
-            {!hideSidebar && (
-                <>
-                    <SidebarToggle
-                        isOpen={isSidebarOpen}
-                        onToggle={toggleSidebar}
-                    />
-
-                    {/* Mobile overlay — visible only when sidebar is open on small screens */}
-                    <div
-                        className={`${styles.overlay} ${isSidebarOpen ? styles.overlayVisible : ""}`}
-                        onClick={closeSidebar}
-                        aria-hidden="true"
-                    />
-
-                    <div className={`${styles.sidebar} ${isSidebarOpen ? styles.sidebarOpen : ''}`}>
-                        <Sidebar
-                            onNewNote={() => navigate('/home')}
-                            closeSidebar={closeSidebar}
-                        />
-                    </div>
-                </>
-            )}
-            <div
-                className={styles.mainContent}
-                onClick={isSidebarOpen ? closeSidebar : undefined} // close sidebar when clicked note
-            >
+            <div className={styles.mainContent}>
                 <Routes>
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
@@ -110,31 +63,7 @@ const AppContent = () => {
                         path="/home"
                         element={
                             <ProtectedRoute>
-                                <MainContent />
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/review"
-                        element={
-                            <ProtectedRoute>
-                                <ReportPage />
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/note/:id"
-                        element={
-                            <ProtectedRoute>
-                                <NotePage />
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/memory"
-                        element={
-                            <ProtectedRoute>
-                                <MemoryPage />
+                                <HomePage />
                             </ProtectedRoute>
                         }
                     />
