@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A goal-focused personal agent: it remembers the full history of each of the user's goals and proactively moves them forward. The codebase is being rebuilt from the old **Hindsight** app (notes + weekly reports). The design and step-by-step plan live in `dev-notes/GOAL_AGENT_REDESIGN_PLAN.md`; each step has its own plan file in `dev-notes/`. Check them before starting a step.
 
-Step 0 (foundation and cleanup) is done: the old note, report, saved-memory and Python analytics code has been removed. What remains is auth, the agent harness, and the infrastructure the next steps build on.
+Step 0 (foundation and cleanup) is done: the old note, report, saved-memory and Python analytics code has been removed. Step 1 (goal domain data layer) is done: tables, repositories, services and status rules, with no HTTP routes or agent tools yet.
 
 ## Commands
 
@@ -41,6 +41,15 @@ Backend runs on port 3001.
 - `sseEvents.ts` — SSE event shapes streamed to the frontend.
 - Routes: `/api/agent/*` (`routes/agent.ts`, `controllers/agentController.ts`). Stream paths end in `/stream` and authenticate via the refresh cookie, since `EventSource` cannot send headers.
 
+### Goal domain
+- Tables (`db/schema/goals.ts`, `tracking.ts`, `memoryChanges.ts`): `goals`, `milestones`, `todos`, `progress_events`, `blockers`, `memory_changes`.
+- `services/goalService.ts` — goals (create, update, complete, archive, reopen), milestones and todos. `services/trackingService.ts` — progress, todo check-off, blockers, activity, status. `services/dossierService.ts` — the L1 dossier (`getDossier`) and its version.
+- Every write goes through `mutateGoal` (`services/goalMutation.ts`): one transaction that locks the goal row, applies the change, bumps `goals.version` and writes `memory_changes`. Completions (todo, milestone) and progress write a progress event instead of a memory change, so activity shows them once.
+- Activity is not a table: it merges `progress_events` with applied `memory_changes` (`repositories/activityRepository.ts`).
+- Status (`achieved` / `archived` / `off_track` / `stalled` / `in_progress`) is computed on read by the pure function `domain/goalStatus.ts`; it is never stored.
+- Services throw `NotFoundError` (also for other users' goals) and `DomainValidationError` (with a `code`) from `services/errors.ts`.
+- Child-table repositories filter by `goalId` only; services must check ownership through the goal first.
+
 ### Auth
 - Access token (JWT, 15 min) in the `Authorization` header; refresh token (JWT, 7 days) in an httpOnly cookie. Only a SHA-256 hash of the refresh token is stored; `/auth/refresh` rotates it.
 - Users live in the Postgres `users` table, accessed through `backend/repositories/userRepository.ts`. Emails are trimmed and lowercased on write and lookup.
@@ -61,6 +70,8 @@ New Postgres access goes through Drizzle (`backend/db/client.ts`, exported as `p
 - Only use `npm run db:generate` + `npm run db:migrate`. **Never run `drizzle-kit push` or `drizzle-kit pull`**: the database is shared with production and still holds legacy tables, and `push` diffs the whole database and may propose dropping tables it doesn't know.
 - New table names must not reuse a legacy table name: `note_embeddings`, `cognitive_units`, `period_reports`, `saved_memories`, `llm_traces`.
 - Data access lives in `backend/repositories/`; routes and services don't write SQL directly.
+- Repository functions take an optional last argument `db: Db = pg` (`db/types.ts`). Pass the transaction `tx` inside transactions, and the test database in tests.
+- Tests that need a database use PGlite, an in-memory Postgres (`test/helpers/testDb.ts`: `createTestDb()`, `truncateAll()`, `insertTestUser()`), and live in `test/db/`. They still `vi.mock('../../db/client.js')` so they can never reach the shared database.
 - Check connectivity with `npx tsx scripts/checkDb.ts` (from `backend/`).
 
 ## Business Clock
@@ -68,6 +79,8 @@ New Postgres access goes through Drizzle (`backend/db/client.ts`, exported as `p
 - Business time (idle days, due dates, feed generation) comes from `now()` in `backend/lib/clock.ts`. Do not call `new Date()` / `Date.now()` directly for it.
 - Exception: measuring elapsed time (latency, timeouts, deadlines) keeps using real time. Existing timing in the agent loop and runRegistry stays as is.
 - Tests override it with `setClockForTests(fn)` and restore with `resetClock()`.
+- Audit columns (`created_at` / `updated_at`) use real time, with one exception: `goals.created_at` is business time, set from `now()` by `createGoal`. Status rules count idle days from it.
+- Calendar dates (`due_date`) are `'YYYY-MM-DD'` strings, and "today" is computed in UTC (`domain/dates.ts`) until users have a time zone.
 
 ## Conventions
 
