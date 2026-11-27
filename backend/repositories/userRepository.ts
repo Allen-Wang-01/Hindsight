@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { eq, or } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { users, type User } from '../db/schema/index.js'
+import type { Db } from '../db/types.js'
 
 export class UserConflictError extends Error {
     constructor() {
@@ -22,18 +23,18 @@ export function isUniqueViolation(err: unknown): boolean {
     return codeOf(err) === '23505' || codeOf(cause) === '23505'
 }
 
-export async function findById(id: string): Promise<User | undefined> {
-    const [row] = await pg.select().from(users).where(eq(users.id, id)).limit(1)
+export async function findById(id: string, db: Db = pg): Promise<User | undefined> {
+    const [row] = await db.select().from(users).where(eq(users.id, id)).limit(1)
     return row
 }
 
-export async function findByEmail(email: string): Promise<User | undefined> {
-    const [row] = await pg.select().from(users).where(eq(users.email, normalizeEmail(email))).limit(1)
+export async function findByEmail(email: string, db: Db = pg): Promise<User | undefined> {
+    const [row] = await db.select().from(users).where(eq(users.email, normalizeEmail(email))).limit(1)
     return row
 }
 
-export async function existsByEmailOrUsername(email: string, username: string): Promise<boolean> {
-    const [row] = await pg
+export async function existsByEmailOrUsername(email: string, username: string, db: Db = pg): Promise<boolean> {
+    const [row] = await db
         .select({ id: users.id })
         .from(users)
         .where(or(eq(users.email, normalizeEmail(email)), eq(users.username, username.trim())))
@@ -41,9 +42,12 @@ export async function existsByEmailOrUsername(email: string, username: string): 
     return row !== undefined
 }
 
-export async function create(input: { username: string; email: string; passwordHash: string }): Promise<User> {
+export async function create(
+    input: { username: string; email: string; passwordHash: string },
+    db: Db = pg,
+): Promise<User> {
     try {
-        const [row] = await pg
+        const [row] = await db
             .insert(users)
             .values({
                 id: randomUUID(),
@@ -60,10 +64,10 @@ export async function create(input: { username: string; email: string; passwordH
     }
 }
 
-export async function setRefreshTokenHash(id: string, hash: string): Promise<void> {
-    await pg.update(users).set({ refreshTokenHash: hash }).where(eq(users.id, id))
+export async function setRefreshTokenHash(id: string, hash: string, db: Db = pg): Promise<void> {
+    await db.update(users).set({ refreshTokenHash: hash }).where(eq(users.id, id))
 }
 
-export async function clearRefreshTokenByHash(hash: string): Promise<void> {
-    await pg.update(users).set({ refreshTokenHash: null }).where(eq(users.refreshTokenHash, hash))
+export async function clearRefreshTokenByHash(hash: string, db: Db = pg): Promise<void> {
+    await db.update(users).set({ refreshTokenHash: null }).where(eq(users.refreshTokenHash, hash))
 }
