@@ -39,6 +39,17 @@ export async function findById(userId: string, goalId: string, db: Db = pg): Pro
     return row
 }
 
+/** Same as findById but locks the row until the surrounding transaction ends. */
+export async function findByIdForUpdate(userId: string, goalId: string, db: Db): Promise<Goal | undefined> {
+    const [row] = await db
+        .select()
+        .from(goals)
+        .where(and(eq(goals.id, goalId), eq(goals.userId, userId)))
+        .limit(1)
+        .for('update')
+    return row
+}
+
 export async function listByUser(
     userId: string,
     opts: { lifecycle?: GoalLifecycle } = {},
