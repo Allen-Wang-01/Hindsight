@@ -1,0 +1,200 @@
+import { pg } from '../db/client.js'
+import type { Blocker, ProgressEvent, Todo } from '../db/schema/index.js'
+import type { Db } from '../db/types.js'
+import { computeStatus, type StatusResult } from '../domain/goalStatus.js'
+import { now } from '../lib/clock.js'
+import * as activityRepo from '../repositories/activityRepository.js'
+import * as blockerRepo from '../repositories/blockerRepository.js'
+import * as goalRepo from '../repositories/goalRepository.js'
+import * as milestoneRepo from '../repositories/milestoneRepository.js'
+import * as progressRepo from '../repositories/progressEventRepository.js'
+import * as todoRepo from '../repositories/todoRepository.js'
+import { DomainValidationError, NotFoundError } from './errors.js'
+import { mutateGoal, sourceColumns, type ChangeDraft, type MutationOptions } from './goalMutation.js'
+import { optionalText, requireTitle } from './validate.js'
+
+export const DEFAULT_ACTIVITY_LIMIT = 20
+export const MAX_ACTIVITY_LIMIT = 100
+
+// ---------- progress ----------
+
+/** Records a progress event. occurredAt defaults to now and may be in the past, not the future. */
+export async function recordProgress(
+    userId: string,
+    goalId: string,
+    input: { summary: string; details?: Record<string, unknown>; occurredAt?: Date },
+    opts: MutationOptions = {},
+): Promise<ProgressEvent> {
+    const summary = requireTitle(input.summary, 'summary')
+    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal, at }) => {
+        const occurredAt = input.occurredAt ?? at
+        if (occurredAt > at) {
+            throw new DomainValidationError('invalid_date', 'Progress cannot be in the future')
+        }
+        const event = await progressRepo.insert(
+            {
+                goalId: goal.id,
+                userId,
+                kind: 'progress',
+                summary,
+                details: input.details ?? {},
+                occurredAt,
+                ...sourceColumns(opts.source),
+            },
+            tx,
+        )
+        return { result: event, changes: [], touched: true }
+    })
+    return result
+}
+
+// ---------- todos ----------
+
+/** Checks off an open todo and logs a todo_done event. No-op if already done. */
+export async function completeTodo(
+    userId: string,
+    goalId: string,
+    todoId: string,
+    opts: MutationOptions = {},
+): Promise<Todo> {
+    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal, at }) => {
+        const todo = await todoRepo.findById(goal.id, todoId, tx)
+        if (!todo) throw new NotFoundError('todo', todoId)
+        if (todo.status === 'done') return { result: todo, changes: [] }
+        if (todo.status !== 'open') throw new DomainValidationError('todo_not_open', 'Only open todos can be completed')
+
+        const updated = await todoRepo.update(goal.id, todo.id, { status: 'done', completedAt: at }, tx)
+        await progressRepo.insert(
+            {
+                goalId: goal.id,
+                userId,
+                kind: 'todo_done',
+                summary: `Completed todo: ${todo.title}`,
+                todoId: todo.id,
+                occurredAt: at,
+                ...sourceColumns(opts.source),
+            },
+            tx,
+        )
+        return { result: updated!, changes: [], touched: true }
+    })
+    return result
+}
+
+/** Moves a done or dropped todo back to open; unchecking removes its todo_done event. No-op if open. */
+export async function reopenTodo(
+    userId: string,
+    goalId: string,
+    todoId: string,
+    opts: MutationOptions = {},
+): Promise<Todo> {
+    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal }) => {
+        const todo = await todoRepo.findById(goal.id, todoId, tx)
+        if (!todo) throw new NotFoundError('todo', todoId)
+        if (todo.status === 'open') return { result: todo, changes: [] }
+
+        if (todo.status === 'done') await progressRepo.deleteTodoDoneEvents(goal.id, todo.id, tx)
+        const updated = await todoRepo.update(goal.id, todo.id, { status: 'open', completedAt: null }, tx)
+        return {
+            result: updated!,
+            changes: [{ entity: 'todo', entityId: todo.id, kind: 'update', field: 'status', oldValue: todo.status, newValue: 'open' }],
+        }
+    })
+    return result
+}
+
+// ---------- blockers ----------
+
+export type ReportBlockerInput =
+    | { blockerId: string }
+    | { title: string; description?: string | null }
+
+/** Adds one occurrence to an existing blocker (reopening it if resolved), or creates a new one. */
+export async function reportBlocker(
+    userId: string,
+    goalId: string,
+    input: ReportBlockerInput,
+    opts: MutationOptions = {},
+): Promise<Blocker> {
+    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal, at }) => {
+        if ('blockerId' in input) {
+            const blocker = await blockerRepo.findById(goal.id, input.blockerId, tx)
+            if (!blocker) throw new NotFoundError('blocker', input.blockerId)
+            const updated = await blockerRepo.recordOccurrence(goal.id, blocker.id, at, tx)
+            const changes: ChangeDraft[] = [
+                {
+                    entity: 'blocker',
+                    entityId: blocker.id,
+                    kind: 'update',
+                    field: 'occurrenceCount',
+                    oldValue: blocker.occurrenceCount,
+                    newValue: updated!.occurrenceCount,
+                },
+            ]
+            if (blocker.status === 'resolved') {
+                changes.push({ entity: 'blocker', entityId: blocker.id, kind: 'update', field: 'status', oldValue: 'resolved', newValue: 'open' })
+            }
+            return { result: updated!, changes }
+        }
+
+        const title = requireTitle(input.title)
+        const description = optionalText(input.description) ?? null
+        const blocker = await blockerRepo.insert(
+            { goalId: goal.id, title, description, firstSeenAt: at, lastSeenAt: at, ...sourceColumns(opts.source) },
+            tx,
+        )
+        return {
+            result: blocker,
+            changes: [{ entity: 'blocker', entityId: blocker.id, kind: 'create', newValue: { title, description } }],
+        }
+    })
+    return result
+}
+
+/** Marks a blocker resolved. No-op if already resolved. */
+export async function resolveBlocker(
+    userId: string,
+    goalId: string,
+    blockerId: string,
+    opts: MutationOptions = {},
+): Promise<Blocker> {
+    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal, at }) => {
+        const blocker = await blockerRepo.findById(goal.id, blockerId, tx)
+        if (!blocker) throw new NotFoundError('blocker', blockerId)
+        if (blocker.status === 'resolved') return { result: blocker, changes: [] }
+        const updated = await blockerRepo.update(goal.id, blocker.id, { status: 'resolved', resolvedAt: at }, tx)
+        return {
+            result: updated!,
+            changes: [{ entity: 'blocker', entityId: blocker.id, kind: 'update', field: 'status', oldValue: 'open', newValue: 'resolved' }],
+        }
+    })
+    return result
+}
+
+// ---------- reads ----------
+
+async function requireGoal(userId: string, goalId: string, db: Db) {
+    const goal = await goalRepo.findById(userId, goalId, db)
+    if (!goal) throw new NotFoundError('goal', goalId)
+    return goal
+}
+
+export async function getActivity(
+    userId: string,
+    goalId: string,
+    opts: { limit?: number; cursor?: activityRepo.ActivityCursor } = {},
+    db: Db = pg,
+): Promise<activityRepo.ActivityPage> {
+    const goal = await requireGoal(userId, goalId, db)
+    const limit = Math.min(Math.max(opts.limit ?? DEFAULT_ACTIVITY_LIMIT, 1), MAX_ACTIVITY_LIMIT)
+    return activityRepo.listByGoal(goal.id, { limit, ...(opts.cursor ? { cursor: opts.cursor } : {}) }, db)
+}
+
+export async function getStatus(userId: string, goalId: string, db: Db = pg): Promise<StatusResult> {
+    const goal = await requireGoal(userId, goalId, db)
+    const [milestones, lastProgressAt] = await Promise.all([
+        milestoneRepo.listByGoal(goal.id, db),
+        progressRepo.lastOccurredAt(goal.id, db),
+    ])
+    return computeStatus({ goal, milestones, lastProgressAt, now: now() })
+}

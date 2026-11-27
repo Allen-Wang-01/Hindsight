@@ -8,7 +8,14 @@ import * as progressRepo from '../repositories/progressEventRepository.js'
 import * as todoRepo from '../repositories/todoRepository.js'
 import { now } from '../lib/clock.js'
 import { DomainValidationError, NotFoundError } from './errors.js'
-import { changedPatch, diffFields, mutateGoal, type ChangeDraft, type MutationOptions } from './goalMutation.js'
+import {
+    changedPatch,
+    diffFields,
+    mutateGoal,
+    sourceColumns,
+    type ChangeDraft,
+    type MutationOptions,
+} from './goalMutation.js'
 import { isPermutation, optionalText, requireDate, requireGoalType, requireTitle } from './validate.js'
 
 // ---------- goals ----------
@@ -43,7 +50,9 @@ export async function createGoal(userId: string, input: CreateGoalInput, opts: M
     const type = requireGoalType(input.type)
     const fields = normalizeGoalFields(input)
     return db.transaction(async (tx) => {
-        const goal = await goalRepo.insert({ ...fields, userId, type, title: fields.title! }, tx)
+        const at = now()
+        // created_at is business time for goals; status rules count idle days from it.
+        const goal = await goalRepo.insert({ ...fields, userId, type, title: fields.title!, createdAt: at }, tx)
         await changeRepo.insertMany(
             [
                 {
@@ -53,9 +62,8 @@ export async function createGoal(userId: string, input: CreateGoalInput, opts: M
                     entityId: goal.id,
                     kind: 'create',
                     newValue: snapshotGoal(goal),
-                    occurredAt: now(),
-                    sourceSessionId: opts.source?.sessionId ?? null,
-                    sourceRunId: opts.source?.runId ?? null,
+                    occurredAt: at,
+                    ...sourceColumns(opts.source),
                 },
             ],
             tx,
@@ -202,7 +210,10 @@ export async function updateMilestone(
     return result
 }
 
-/** Marks a milestone done and logs a milestone_done progress event. No-op if already done. */
+/**
+ * Marks a milestone done and logs a milestone_done progress event (no memory change,
+ * so activity shows it once). No-op if already done.
+ */
 export async function completeMilestone(
     userId: string,
     goalId: string,
@@ -223,17 +234,11 @@ export async function completeMilestone(
                 summary: `Completed milestone: ${milestone.title}`,
                 milestoneId: milestone.id,
                 occurredAt: at,
-                sourceSessionId: opts.source?.sessionId ?? null,
-                sourceRunId: opts.source?.runId ?? null,
+                ...sourceColumns(opts.source),
             },
             tx,
         )
-        return {
-            result: updated!,
-            changes: [
-                { entity: 'milestone', entityId: milestone.id, kind: 'update', field: 'status', oldValue: 'pending', newValue: 'done' },
-            ],
-        }
+        return { result: updated!, changes: [], touched: true }
     })
     return result
 }

@@ -38,15 +38,22 @@ export interface MutationResult<T> {
     version: number
 }
 
+export interface MutationOutcome<T> {
+    result: T
+    changes: ChangeDraft[]
+    /** Bump the version even without change rows (e.g. a progress event was written). */
+    touched?: boolean
+}
+
 /**
- * Runs fn in a transaction with the goal locked. If fn reports changes, bumps the
- * version and writes one memory_changes row per change.
+ * Runs fn in a transaction with the goal locked. If fn reports changes (or touched),
+ * bumps the version and writes one memory_changes row per change.
  */
 export async function mutateGoal<T>(
     userId: string,
     goalId: string,
     opts: MutationOptions & { allowInactive?: boolean },
-    fn: (ctx: MutationContext) => Promise<{ result: T; changes: ChangeDraft[] }>,
+    fn: (ctx: MutationContext) => Promise<MutationOutcome<T>>,
 ): Promise<MutationResult<T>> {
     const db = opts.db ?? pg
     return db.transaction(async (tx) => {
@@ -57,8 +64,8 @@ export async function mutateGoal<T>(
         }
 
         const at = now()
-        const { result, changes } = await fn({ tx, goal, at })
-        if (changes.length === 0) return { result, version: goal.version }
+        const { result, changes, touched } = await fn({ tx, goal, at })
+        if (changes.length === 0 && !touched) return { result, version: goal.version }
 
         const version = await goalRepo.bumpVersion(goal.id, tx)
         await changeRepo.insertMany(
@@ -79,6 +86,10 @@ export async function mutateGoal<T>(
         )
         return { result, version }
     })
+}
+
+export function sourceColumns(source: Source | undefined) {
+    return { sourceSessionId: source?.sessionId ?? null, sourceRunId: source?.runId ?? null }
 }
 
 /** One update change per field whose value actually differs. */

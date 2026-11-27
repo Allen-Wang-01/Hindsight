@@ -41,6 +41,7 @@ export const goals = pgTable(
         version: integer('version').notNull().default(1),
         completedAt: timestamp('completed_at', { withTimezone: true }),
         archivedAt: timestamp('archived_at', { withTimezone: true }),
+        // Exception: goals.created_at is business time, set from now() by goalService.
         ...auditTimestamps,
     },
     (t) => [index('goals_user_lifecycle_idx').on(t.userId, t.lifecycle)],

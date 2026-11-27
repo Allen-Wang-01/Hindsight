@@ -5,10 +5,14 @@ import { createTestDb, insertTestUser, type TestDb } from '../helpers/testDb.js'
 
 vi.mock('../../db/client.js', () => ({ pg: {}, closeDb: async () => {} }))
 
-// Wrap insertMany so a test can make it fail once.
+// Wrap writes so a test can make them fail once.
 vi.mock('../../repositories/memoryChangeRepository.js', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../repositories/memoryChangeRepository.js')>()
     return { ...actual, insertMany: vi.fn(actual.insertMany) }
+})
+vi.mock('../../repositories/progressEventRepository.js', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../repositories/progressEventRepository.js')>()
+    return { ...actual, insert: vi.fn(actual.insert) }
 })
 
 const service = await import('../../services/goalService.js')
@@ -193,6 +197,8 @@ describe('milestones', () => {
         const [event] = await progressRepo.listByGoal(goal.id, { limit: 10 }, t.db)
         expect(event).toMatchObject({ kind: 'milestone_done', milestoneId: m1.id, occurredAt: done.completedAt })
         expect(await goalRepo.findVersion(user.id, goal.id, t.db)).toBe(5)
+        // Completion is recorded as the progress event only.
+        expect((await changesOf(goal.id)).some((c) => c.field === 'status')).toBe(false)
     })
 
     it('treats completing a done milestone as a no-op', async () => {
@@ -265,13 +271,14 @@ describe('transactions', () => {
         expect(await changesOf(goal.id)).toHaveLength(1)
     })
 
-    it('rolls back a completed milestone and its progress event together', async () => {
+    it('rolls back the milestone status when its progress event fails', async () => {
         const goal = await newGoal()
         const m = await service.addMilestone(user.id, goal.id, { title: 'M' }, opts)
-        vi.mocked(changeRepo.insertMany).mockRejectedValueOnce(new Error('boom'))
+        vi.mocked(progressRepo.insert).mockRejectedValueOnce(new Error('boom'))
 
         await expect(service.completeMilestone(user.id, goal.id, m.id, opts)).rejects.toThrow('boom')
-        expect(await progressRepo.listByGoal(goal.id, { limit: 10 }, t.db)).toEqual([])
+        const [reloaded] = await (await import('../../repositories/milestoneRepository.js')).listByGoal(goal.id, t.db)
+        expect(reloaded).toMatchObject({ status: 'pending', completedAt: null })
         expect(await goalRepo.findVersion(user.id, goal.id, t.db)).toBe(2)
     })
 })
