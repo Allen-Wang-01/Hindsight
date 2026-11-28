@@ -1,0 +1,94 @@
+import { boolean, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { users } from './users.js'
+
+export const MESSAGE_ROLES = ['user', 'assistant'] as const
+export type MessageRole = (typeof MESSAGE_ROLES)[number]
+
+/** One cached dossier. Array order is recency: the most recently used entry is last. */
+export interface WorkingSetEntry {
+    goalId: string
+    version: number
+    rendered: string
+}
+
+/** The narration of one turn of an assistant message. */
+export interface MessageTurn {
+    turn: number
+    text: string
+}
+
+export const sessions = pgTable(
+    'sessions',
+    {
+        id: text('id').primaryKey(),
+        userId: text('user_id')
+            .notNull()
+            .references(() => users.id, { onDelete: 'cascade' }),
+        title: text('title'),
+        workingSet: jsonb('working_set').$type<WorkingSetEntry[]>().notNull().default([]),
+        // Business time.
+        lastMessageAt: timestamp('last_message_at', { withTimezone: true }),
+        createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .notNull()
+            .defaultNow()
+            .$onUpdate(() => new Date()),
+    },
+    (t) => [index('sessions_user_last_message_idx').on(t.userId, t.lastMessageAt.desc())],
+)
+
+export const messages = pgTable(
+    'messages',
+    {
+        id: text('id').primaryKey(),
+        sessionId: text('session_id')
+            .notNull()
+            .references(() => sessions.id, { onDelete: 'cascade' }),
+        role: text('role').$type<MessageRole>().notNull(),
+        content: text('content').notNull(),
+        runId: text('run_id'),
+        // Assistant messages only.
+        turns: jsonb('turns').$type<MessageTurn[]>(),
+        stopReason: text('stop_reason'),
+        // Business time.
+        occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+        createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index('messages_session_occurred_idx').on(t.sessionId, t.occurredAt)],
+)
+
+export const messageToolCalls = pgTable(
+    'message_tool_calls',
+    {
+        id: text('id').primaryKey(),
+        messageId: text('message_id')
+            .notNull()
+            .references(() => messages.id, { onDelete: 'cascade' }),
+        // Copied from the message for per-session queries; no foreign key.
+        sessionId: text('session_id').notNull(),
+        turn: integer('turn').notNull(),
+        seq: integer('seq').notNull(),
+        name: text('name').notNull(),
+        // Parsed arguments, or the raw string when they were not valid JSON.
+        arguments: jsonb('arguments').$type<unknown>(),
+        result: jsonb('result').$type<unknown>(),
+        ok: boolean('ok').notNull(),
+        errorCode: text('error_code'),
+        goalId: text('goal_id'),
+        goalVersion: integer('goal_version'),
+        durationMs: integer('duration_ms').notNull(),
+        // Business time.
+        occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    },
+    (t) => [
+        index('message_tool_calls_message_turn_seq_idx').on(t.messageId, t.turn, t.seq),
+        index('message_tool_calls_session_occurred_idx').on(t.sessionId, t.occurredAt),
+    ],
+)
+
+export type Session = typeof sessions.$inferSelect
+export type NewSession = typeof sessions.$inferInsert
+export type Message = typeof messages.$inferSelect
+export type NewMessage = typeof messages.$inferInsert
+export type MessageToolCall = typeof messageToolCalls.$inferSelect
+export type NewMessageToolCall = typeof messageToolCalls.$inferInsert
