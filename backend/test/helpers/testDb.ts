@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { sql } from 'drizzle-orm'
@@ -9,10 +10,13 @@ import { users, type User } from '../../db/schema/index.js'
 import type { Db } from '../../db/types.js'
 
 const migrationsFolder = fileURLToPath(new URL('../../db/migrations', import.meta.url))
+const llmTracesSqlPath = fileURLToPath(new URL('../../SQL/llm_traces.sql', import.meta.url))
 
 export interface TestDb {
     db: Db
     truncateAll: () => Promise<void>
+    /** Creates the legacy llm_traces table from SQL/llm_traces.sql. */
+    createLlmTraces: () => Promise<void>
     close: () => Promise<void>
 }
 
@@ -32,7 +36,11 @@ export async function createTestDb(): Promise<TestDb> {
         }
     }
 
-    return { db, truncateAll, close: () => client.close() }
+    const createLlmTraces = async () => {
+        await client.exec(await readFile(llmTracesSqlPath, 'utf8'))
+    }
+
+    return { db, truncateAll, createLlmTraces, close: () => client.close() }
 }
 
 export async function insertTestUser(db: Db, overrides: Partial<typeof users.$inferInsert> = {}): Promise<User> {

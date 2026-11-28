@@ -31,7 +31,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@supabase/supabase-js": "^2.101.1",
     "bcryptjs": "^3.0.2",
     "bullmq": "^5.63.0",
     "cookie-parser": "^1.4.7",

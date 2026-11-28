@@ -1,5 +1,7 @@
 import { hashInput } from './hash.js'
-import { db } from '../config/postgres.js'
+import { pg } from '../db/client.js'
+import { llmTraces } from '../db/legacy/llmTraces.js'
+import type { Db } from '../db/types.js'
 import { createLogger } from '../utils/logger.js'
 import { computeCost, PRICING_VERSION } from '../config/modelPricing.js'
 
@@ -66,7 +68,7 @@ export { hashInput }
  * must not take down the calling LLM pipeline, so failures are only
  * logged. Callers may fire-and-forget this.
  */
-export async function insertTrace(payload: TracePayload): Promise<void> {
+export async function insertTrace(payload: TracePayload, db: Db = pg): Promise<void> {
     try {
         if (!payload.callSite || !payload.callType || !payload.model || !payload.status) {
             log.warn('trace_missing_required_field', {
@@ -77,70 +79,45 @@ export async function insertTrace(payload: TracePayload): Promise<void> {
             })
         }
 
-        const row: Record<string, unknown> = {
-            user_id: payload.userId,
-            record_id: payload.recordId,
-            call_site: payload.callSite,
-            call_type: payload.callType,
+        // Undefined fields are omitted by Drizzle, so the columns stay NULL.
+        await db.insert(llmTraces).values({
+            userId: payload.userId,
+            recordId: payload.recordId,
+            callSite: payload.callSite,
+            callType: payload.callType,
 
             model: payload.model,
-            prompt_version: payload.promptVersion,
-            schema_version: payload.schemaVersion,
-            pricing_version: payload.pricingVersion,
+            promptVersion: payload.promptVersion,
+            schemaVersion: payload.schemaVersion,
+            pricingVersion: payload.pricingVersion,
 
-            run_id: payload.runId,
-            turn_index: payload.turnIndex,
-            stop_reason: payload.stopReason,
+            runId: payload.runId,
+            turnIndex: payload.turnIndex,
+            stopReason: payload.stopReason,
 
             input: payload.input,
             output: payload.output,
-            input_chars: payload.inputChars,
-            input_hash: payload.inputHash,
+            inputChars: payload.inputChars,
+            inputHash: payload.inputHash,
             reasoning: payload.reasoning,
-            tool_calls: payload.toolCalls,
-            retrieval_hits: payload.retrievalHits,
+            toolCalls: payload.toolCalls,
+            retrievalHits: payload.retrievalHits,
 
-            input_tokens: payload.inputTokens,
-            output_tokens: payload.outputTokens,
-            total_tokens: payload.totalTokens,
-            cost_usd: payload.costUsd,
-            latency_ms: payload.latencyMs,
-            first_token_ms: payload.firstTokenMs,
+            inputTokens: payload.inputTokens,
+            outputTokens: payload.outputTokens,
+            totalTokens: payload.totalTokens,
+            costUsd: payload.costUsd,
+            latencyMs: payload.latencyMs,
+            firstTokenMs: payload.firstTokenMs,
 
             status: payload.status,
             error: payload.error,
 
             extra: payload.extra,
-        }
-
-        // Drop undefined fields so Postgres uses column defaults / NULL
-        // instead of writing an explicit `undefined`.
-        for (const key of Object.keys(row)) {
-            if (row[key] === undefined) {
-                delete row[key]
-            }
-        }
-
-        await db.insert('llm_traces', row)
+        })
     } catch (err) {
         log.error('trace_insert_failed', {
             callSite: payload.callSite,
-            error: err instanceof Error ? err.message : String(err),
-        })
-    }
-}
-
-/**
- * Delete all traces tied to a given record (e.g. cascading cleanup when
- * a Note is deleted). Never throws — trace cleanup must not block the
- * caller's own delete flow.
- */
-export async function deleteTracesByRecord(recordId: string): Promise<void> {
-    try {
-        await db.delete('llm_traces', { eq: { record_id: recordId } })
-    } catch (err) {
-        log.error('trace_delete_by_record_failed', {
-            recordId,
             error: err instanceof Error ? err.message : String(err),
         })
     }

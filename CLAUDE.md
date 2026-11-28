@@ -56,7 +56,7 @@ Backend runs on port 3001.
 - Demo login (`/auth/demo-login`) signs in with `DEMO_USER_EMAIL` / `DEMO_USER_PASSWORD`; that account must exist in `users`.
 
 ### Data layout
-- New code accesses Postgres through Drizzle (see below). `llm_traces` is still written through supabase-js (`config/postgres.js`, `lib/trace.ts`) until step 2.
+- All Postgres access goes through Drizzle (see below). `llm_traces` is written by `lib/trace.ts` through the legacy table definition in `db/legacy/llmTraces.ts`.
 - The server no longer connects to MongoDB. Legacy Mongo data and legacy Postgres tables are kept until step 9.
 
 ### MCP (disabled)
@@ -69,6 +69,7 @@ New Postgres access goes through Drizzle (`backend/db/client.ts`, exported as `p
 
 - Only use `npm run db:generate` + `npm run db:migrate`. **Never run `drizzle-kit push` or `drizzle-kit pull`**: the database is shared with production and still holds legacy tables, and `push` diffs the whole database and may propose dropping tables it doesn't know.
 - New table names must not reuse a legacy table name: `note_embeddings`, `cognitive_units`, `period_reports`, `saved_memories`, `llm_traces`.
+- Existing legacy tables that new code reads or writes are described in `backend/db/legacy/` (currently `llm_traces`). That folder is outside `db/schema/`, so drizzle-kit never generates migrations for it. In PGlite tests, `createLlmTraces()` builds the table from `SQL/llm_traces.sql`.
 - Data access lives in `backend/repositories/`; routes and services don't write SQL directly.
 - Repository functions take an optional last argument `db: Db = pg` (`db/types.ts`). Pass the transaction `tx` inside transactions, and the test database in tests.
 - Tests that need a database use PGlite, an in-memory Postgres (`test/helpers/testDb.ts`: `createTestDb()`, `truncateAll()`, `insertTestUser()`), and live in `test/db/`. They still `vi.mock('../../db/client.js')` so they can never reach the shared database.
@@ -85,7 +86,6 @@ New Postgres access goes through Drizzle (`backend/db/client.ts`, exported as `p
 ## Conventions
 
 - New BullMQ queue names start with `goal-` (e.g. `goal-consolidation`, `goal-feed`) so they never collide with the old production queues `ai-processing` / `report-generation`.
-- supabase-js is only for `llm_traces`; everything else uses Drizzle.
 
 ## Frontend Structure
 
@@ -102,7 +102,6 @@ Backend (`backend/.env`):
 - `DATABASE_URL` — Supabase session pooler connection string
 - `OPENAI_API_KEY` — read implicitly by the OpenAI SDK
 - `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`
-- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` — for `llm_traces`
 - `REDIS_URL` (or `REDIS_HOST` / `REDIS_PORT`)
 - `CLIENT_ORIGIN`, `COOKIE_SECURE`, `COOKIE_SAMESITE`
 - `DEMO_USER_EMAIL`, `DEMO_USER_PASSWORD`

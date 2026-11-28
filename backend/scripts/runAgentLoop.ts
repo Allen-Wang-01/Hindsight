@@ -29,7 +29,7 @@
  * only: the arguments really were valid, so the retry succeeds unchanged and
  * the trajectory is identical to the default `internal`.
  *
- * Requires OPENAI_API_KEY plus the Supabase keys in .env: every run writes its
+ * Requires OPENAI_API_KEY plus DATABASE_URL in .env: every run writes its
  * trajectory to llm_traces unless --no-trace is passed. Read it back with
  * `npx tsx scripts/checkTraces.ts --run <runId>`.
  */

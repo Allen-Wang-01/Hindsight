@@ -13,23 +13,14 @@
  *   npx tsx scripts/checkTraces.ts --run           # replay the most recent agent run
  *   npx tsx scripts/checkTraces.ts --run <id>      # replay one run; a record id lists its runs
  *
- * Requires in .env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+ * Requires in .env: DATABASE_URL
  */
 import 'dotenv/config'
-import { createClient } from '@supabase/supabase-js'
-import { db } from '../config/postgres.js'
+import { asc, desc, eq, isNotNull } from 'drizzle-orm'
+import { closeDb, pg } from '../db/client.js'
+import { llmTraces, type LlmTrace } from '../db/legacy/llmTraces.js'
 import { insertTrace, hashInput } from '../lib/trace.js'
 import { computeCost } from '../config/modelPricing.js'
-
-const SUPABASE_URL = process.env['SUPABASE_URL']
-const SUPABASE_SERVICE_ROLE_KEY = process.env['SUPABASE_SERVICE_ROLE_KEY']
-
-if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-    console.error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in .env')
-    process.exit(1)
-}
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
 const SEED_CALL_SITE = '_seed_test'
 
@@ -79,25 +70,29 @@ async function seed(): Promise<void> {
 }
 
 async function listRecent(): Promise<void> {
-    const { data, error } = await supabase
-        .from('llm_traces')
-        .select(
-            'call_site, call_type, model, prompt_version, input_tokens, output_tokens, cost_usd, latency_ms, status, created_at'
-        )
-        .order('created_at', { ascending: false })
+    const data = await pg
+        .select({
+            call_site: llmTraces.callSite,
+            call_type: llmTraces.callType,
+            model: llmTraces.model,
+            prompt_version: llmTraces.promptVersion,
+            input_tokens: llmTraces.inputTokens,
+            output_tokens: llmTraces.outputTokens,
+            cost_usd: llmTraces.costUsd,
+            latency_ms: llmTraces.latencyMs,
+            status: llmTraces.status,
+            created_at: llmTraces.createdAt,
+        })
+        .from(llmTraces)
+        .orderBy(desc(llmTraces.createdAt))
         .limit(10)
 
-    if (error) {
-        console.error(error)
-        process.exit(1)
-    }
-
-    if (!data || data.length === 0) {
+    if (data.length === 0) {
         console.log('(no rows in llm_traces)')
         return
     }
 
-    console.table(data)
+    console.table(data.map((row) => ({ ...row, created_at: row.created_at.toISOString() })))
 }
 
 interface PriceCheckRow {
@@ -149,18 +144,12 @@ function priceCheck(): void {
 }
 
 async function lastOutput(): Promise<void> {
-    const { data, error } = await supabase
-        .from('llm_traces')
-        .select('call_site, output')
-        .order('created_at', { ascending: false })
+    const [row] = await pg
+        .select({ call_site: llmTraces.callSite, output: llmTraces.output })
+        .from(llmTraces)
+        .orderBy(desc(llmTraces.createdAt))
         .limit(1)
 
-    if (error) {
-        console.error(error)
-        process.exit(1)
-    }
-
-    const row = data?.[0]
     if (!row) {
         console.log('(no rows in llm_traces)')
         return
@@ -171,41 +160,34 @@ async function lastOutput(): Promise<void> {
     console.log(String(row.output ?? '').slice(0, 400))
 }
 
-interface SummaryTraceRow {
-    call_site: string
-    total_tokens: number | null
-    cost_usd: number | null
-    latency_ms: number | null
-}
-
 async function summary(): Promise<void> {
-    const { data, error } = await supabase
-        .from('llm_traces')
-        .select('call_site, total_tokens, cost_usd, latency_ms')
+    const data = await pg
+        .select({
+            callSite: llmTraces.callSite,
+            totalTokens: llmTraces.totalTokens,
+            costUsd: llmTraces.costUsd,
+            latencyMs: llmTraces.latencyMs,
+        })
+        .from(llmTraces)
         .limit(10000)
 
-    if (error) {
-        console.error(error)
-        process.exit(1)
-    }
-
-    if (!data || data.length === 0) {
+    if (data.length === 0) {
         console.log('(no rows in llm_traces)')
         return
     }
 
     const groups = new Map<string, { calls: number; totalTokens: number; totalCost: number; latencySum: number; latencyCount: number }>()
 
-    for (const row of data as SummaryTraceRow[]) {
-        const group = groups.get(row.call_site) ?? { calls: 0, totalTokens: 0, totalCost: 0, latencySum: 0, latencyCount: 0 }
+    for (const row of data) {
+        const group = groups.get(row.callSite) ?? { calls: 0, totalTokens: 0, totalCost: 0, latencySum: 0, latencyCount: 0 }
         group.calls += 1
-        group.totalTokens += row.total_tokens ?? 0
-        group.totalCost += row.cost_usd ?? 0
-        if (row.latency_ms !== null) {
-            group.latencySum += row.latency_ms
+        group.totalTokens += row.totalTokens ?? 0
+        group.totalCost += row.costUsd ?? 0
+        if (row.latencyMs !== null) {
+            group.latencySum += row.latencyMs
             group.latencyCount += 1
         }
-        groups.set(row.call_site, group)
+        groups.set(row.callSite, group)
     }
 
     const rows = Array.from(groups.entries())
@@ -240,11 +222,6 @@ async function summary(): Promise<void> {
 
 // ---- Run replay ----
 
-const RUN_COLUMNS =
-    'run_id, turn_index, model, prompt_version, status, error, reasoning, output, ' +
-    'tool_calls, retrieval_hits, input_tokens, output_tokens, cost_usd, latency_ms, ' +
-    'first_token_ms, stop_reason, extra, created_at'
-
 interface ToolCallRow {
     name: string
     arguments: unknown
@@ -254,25 +231,11 @@ interface ToolCallRow {
     resultMeta?: { count?: number; truncated?: boolean; totalChars?: number }
 }
 
-interface RunRow {
-    run_id: string
-    turn_index: number | null
-    model: string
-    prompt_version: string | null
-    status: string
-    error: string | null
-    reasoning: string | null
-    output: string | null
-    tool_calls: ToolCallRow[] | null
-    retrieval_hits: Array<{ record_id: string; similarity: number }> | null
-    input_tokens: number | null
-    output_tokens: number | null
-    cost_usd: number | null
-    latency_ms: number | null
-    first_token_ms: number | null
-    stop_reason: string | null
+// jsonb columns typed with the shapes the agent writes.
+type RunRow = Omit<LlmTrace, 'toolCalls' | 'retrievalHits' | 'extra'> & {
+    toolCalls: ToolCallRow[] | null
+    retrievalHits: Array<{ record_id: string; similarity: number }> | null
     extra: Record<string, unknown> | null
-    created_at: string
 }
 
 function clip(text: string, limit: number): string {
@@ -285,47 +248,36 @@ function ms(value: number | null): string {
 }
 
 async function fetchRunRows(runId: string): Promise<RunRow[]> {
-    const { data, error } = await supabase
-        .from('llm_traces')
-        .select(RUN_COLUMNS)
-        .eq('run_id', runId)
+    const rows = await pg
+        .select()
+        .from(llmTraces)
+        .where(eq(llmTraces.runId, runId))
         // turn_index alone is not enough: a retried turn has two rows.
-        .order('turn_index', { ascending: true })
-        .order('created_at', { ascending: true })
-
-    if (error) {
-        console.error(error)
-        process.exit(1)
-    }
-    return (data ?? []) as unknown as RunRow[]
+        .orderBy(asc(llmTraces.turnIndex), asc(llmTraces.createdAt))
+    return rows as RunRow[]
 }
 
 /** One record can produce several runs — phase 5 runs the agent per evidence item. */
 async function listRunsForRecord(recordId: string): Promise<boolean> {
-    const { data, error } = await supabase
-        .from('llm_traces')
-        .select('run_id, created_at, stop_reason, cost_usd')
-        .eq('record_id', recordId)
-        .order('created_at', { ascending: false })
+    const data = await pg
+        .select({
+            runId: llmTraces.runId,
+            createdAt: llmTraces.createdAt,
+            stopReason: llmTraces.stopReason,
+            costUsd: llmTraces.costUsd,
+        })
+        .from(llmTraces)
+        .where(eq(llmTraces.recordId, recordId))
+        .orderBy(desc(llmTraces.createdAt))
         .limit(500)
 
-    if (error) {
-        console.error(error)
-        process.exit(1)
-    }
-
     const runs = new Map<string, { createdAt: string; stopReason: string | null; cost: number }>()
-    for (const row of (data ?? []) as Array<{
-        run_id: string | null
-        created_at: string
-        stop_reason: string | null
-        cost_usd: number | null
-    }>) {
-        if (!row.run_id) continue
-        const run = runs.get(row.run_id) ?? { createdAt: row.created_at, stopReason: null, cost: 0 }
-        run.cost += Number(row.cost_usd ?? 0)
-        if (row.stop_reason) run.stopReason = row.stop_reason
-        runs.set(row.run_id, run)
+    for (const row of data) {
+        if (!row.runId) continue
+        const run = runs.get(row.runId) ?? { createdAt: row.createdAt.toISOString(), stopReason: null, cost: 0 }
+        run.cost += row.costUsd ?? 0
+        if (row.stopReason) run.stopReason = row.stopReason
+        runs.set(row.runId, run)
     }
 
     if (runs.size === 0) return false
@@ -341,27 +293,22 @@ async function listRunsForRecord(recordId: string): Promise<boolean> {
 }
 
 async function latestRunId(): Promise<string | null> {
-    const { data, error } = await supabase
-        .from('llm_traces')
-        .select('run_id')
-        .not('run_id', 'is', null)
-        .order('created_at', { ascending: false })
+    const [row] = await pg
+        .select({ runId: llmTraces.runId })
+        .from(llmTraces)
+        .where(isNotNull(llmTraces.runId))
+        .orderBy(desc(llmTraces.createdAt))
         .limit(1)
-
-    if (error) {
-        console.error(error)
-        process.exit(1)
-    }
-    return (data?.[0] as { run_id: string } | undefined)?.run_id ?? null
+    return row?.runId ?? null
 }
 
 function printRunRow(row: RunRow): void {
-    const turn = `turn ${row.turn_index ?? '?'}`
+    const turn = `turn ${row.turnIndex ?? '?'}`
     const attempt = row.extra?.['attempt']
     const attemptLabel = typeof attempt === 'number' && attempt > 1 ? ` (attempt ${attempt})` : ''
 
     if (row.status === 'error') {
-        console.log(`${turn}${attemptLabel}  ERROR  ${row.error ?? ''}  ${ms(row.latency_ms)}`)
+        console.log(`${turn}${attemptLabel}  ERROR  ${row.error ?? ''}  ${ms(row.latencyMs)}`)
         const discarded = row.extra?.['discardedChars']
         if (typeof discarded === 'number') {
             console.log(`    discarded ${discarded} chars: "${clip(row.reasoning ?? '', 160)}"`)
@@ -370,18 +317,18 @@ function printRunRow(row: RunRow): void {
     }
 
     const reasoningTokens = row.extra?.['reasoningTokens']
-    const cost = row.cost_usd === null ? 'unpriced' : `$${Number(row.cost_usd).toFixed(6)}`
+    const cost = row.costUsd === null ? 'unpriced' : `$${row.costUsd.toFixed(6)}`
     console.log(
-        `${turn}${attemptLabel}  ok  in ${row.input_tokens ?? 0} / out ${row.output_tokens ?? 0}` +
+        `${turn}${attemptLabel}  ok  in ${row.inputTokens ?? 0} / out ${row.outputTokens ?? 0}` +
         `${typeof reasoningTokens === 'number' ? ` (reasoning ${reasoningTokens})` : ''}` +
-        `  ${cost}  ${ms(row.latency_ms)}  first token ${ms(row.first_token_ms)}`
+        `  ${cost}  ${ms(row.latencyMs)}  first token ${ms(row.firstTokenMs)}`
     )
 
     if (row.reasoning) {
         console.log(`    ${clip(row.reasoning, 300)}`)
     }
 
-    for (const call of row.tool_calls ?? []) {
+    for (const call of row.toolCalls ?? []) {
         const status = call.ok ? '→' : `✗ ${call.errorCode ?? 'error'}`
         const meta = call.resultMeta
         const metaParts: string[] = []
@@ -416,13 +363,13 @@ async function replayRun(id?: string): Promise<void> {
     const last = rows[rows.length - 1] as RunRow
     const okRows = rows.filter((row) => row.status === 'ok')
     const failedRows = rows.length - okRows.length
-    const turns = new Set(okRows.map((row) => row.turn_index)).size
-    const toolCalls = okRows.reduce((sum, row) => sum + (row.tool_calls?.length ?? 0), 0)
-    const cost = rows.reduce((sum, row) => sum + Number(row.cost_usd ?? 0), 0)
+    const turns = new Set(okRows.map((row) => row.turnIndex)).size
+    const toolCalls = okRows.reduce((sum, row) => sum + (row.toolCalls?.length ?? 0), 0)
+    const cost = rows.reduce((sum, row) => sum + (row.costUsd ?? 0), 0)
 
     console.log(
-        `run ${runId} · ${first.model} · ${first.prompt_version ?? 'no prompt_version'} · ` +
-        `origin ${String(first.extra?.['origin'] ?? 'unknown')} · ${first.created_at}`
+        `run ${runId} · ${first.model} · ${first.promptVersion ?? 'no prompt_version'} · ` +
+        `origin ${String(first.extra?.['origin'] ?? 'unknown')} · ${first.createdAt.toISOString()}`
     )
     console.log('─'.repeat(72))
 
@@ -433,12 +380,12 @@ async function replayRun(id?: string): Promise<void> {
     console.log('─'.repeat(72))
     // Turns counts distinct ok rows: a failed attempt is another row, not another turn.
     console.log(
-        `stop: ${last.stop_reason ?? 'none (run crashed or was cut off)'} · ` +
+        `stop: ${last.stopReason ?? 'none (run crashed or was cut off)'} · ` +
         `turns ${turns} · rows ${rows.length} (${failedRows} failed attempt(s)) · ` +
         `tool calls ${toolCalls} · $${cost.toFixed(6)}`
     )
 
-    const hits = rows.flatMap((row) => row.retrieval_hits ?? [])
+    const hits = rows.flatMap((row) => row.retrievalHits ?? [])
     if (hits.length > 0) {
         console.log(
             `retrieval hits (trace-only): ` +
@@ -465,7 +412,7 @@ async function replayRun(id?: string): Promise<void> {
 
 async function clearSeed(): Promise<void> {
     // Hardcoded to the seed marker only — must never delete real traces.
-    await db.delete('llm_traces', { eq: { call_site: '_seed_test' } })
+    await pg.delete(llmTraces).where(eq(llmTraces.callSite, SEED_CALL_SITE))
     console.log('Deleted rows with call_site = "_seed_test"')
 }
 
@@ -489,13 +436,16 @@ async function run(): Promise<void> {
     } else {
         console.error(`Unknown argument: ${mode}`)
         console.error('Usage: npx tsx scripts/checkTraces.ts [--seed | --clear-seed | --price-check | --last-output | --summary | --run [id]]')
+        await closeDb()
         process.exit(1)
     }
 
+    await closeDb()
     process.exit(0)
 }
 
-run().catch((err: unknown) => {
+run().catch(async (err: unknown) => {
     console.error(err)
+    await closeDb()
     process.exit(1)
 })
