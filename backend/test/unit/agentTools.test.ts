@@ -19,7 +19,7 @@ import type {
     ToolHandler,
 } from '../../agent/tools/types.js';
 
-const CTX: ToolContext = { signal: new AbortController().signal };
+const CTX: ToolContext = { signal: new AbortController().signal, runId: 'test-run' };
 
 /** The fixture's long transcript, the only record over the limit. */
 const LONG_RECORD = '66a1f0c2e4b09a1d3c5f7a07';

@@ -18,12 +18,7 @@ import { hashInput, insertTrace } from '../lib/trace.js'
 import type { TracePayload } from '../lib/trace.js'
 import type { FaultPlan, FiredFault } from './faults.js'
 import type { AgentHooks, AgentRunResult, TurnRecord } from './loop.js'
-import { AGENT_PROMPT_HASH, AGENT_SYSTEM_PROMPT, buildEvidenceMessage } from './prompt.js'
-import { AGENT_TOOLS_HASH } from './tools/definitions.js'
-import type { FixtureInput } from './tools/stubs.js'
-
-/** Shared by every row an agent run writes. */
-export const AGENT_CALL_SITE = 'agent_turn'
+import type { AgentSpec } from './spec.js'
 
 /** `extra` on an agent trace row. Step D reads this shape. */
 export interface AgentTraceExtra {
@@ -46,10 +41,9 @@ export interface AgentTraceExtra {
 }
 
 export interface RunTracerMeta {
+    /** Supplies call_site, prompt version, hashes and the first row's input. */
+    spec: AgentSpec
     model: string
-    promptVersion: string
-    /** The evidence under review. Recorded on the run's first row. */
-    input: FixtureInput
     /** Defaults to a fresh uuid. */
     runId?: string
     userId?: string
@@ -76,6 +70,7 @@ function describe(err: unknown): string {
 }
 
 export function createRunTracer(meta: RunTracerMeta): RunTracer {
+    const { spec } = meta
     const runId = meta.runId ?? randomUUID()
     const origin = meta.origin ?? 'unknown'
     const faults = meta.faults ?? null
@@ -107,11 +102,11 @@ export function createRunTracer(meta: RunTracerMeta): RunTracer {
     function inputFields(): Partial<TracePayload> {
         if (inputWritten) return {}
         inputWritten = true
-        const prompt = `${AGENT_SYSTEM_PROMPT}\n\n${buildEvidenceMessage(meta.input)}`
+        const { input, text } = spec.traceInput
         return {
-            input: { inputId: meta.input.id, evidence: meta.input.evidence },
-            inputChars: prompt.length,
-            inputHash: hashInput(prompt),
+            input,
+            inputChars: text.length,
+            inputHash: hashInput(text),
         }
     }
 
@@ -119,10 +114,10 @@ export function createRunTracer(meta: RunTracerMeta): RunTracer {
         return {
             ...inputFields(),
             runId,
-            callSite: AGENT_CALL_SITE,
+            callSite: spec.callSite,
             callType: 'completion',
             model: meta.model,
-            promptVersion: meta.promptVersion,
+            promptVersion: spec.promptVersion,
             pricingVersion: PRICING_VERSION,
             ...(meta.userId ? { userId: meta.userId } : {}),
             ...(meta.recordId ? { recordId: meta.recordId } : {}),
@@ -133,8 +128,8 @@ export function createRunTracer(meta: RunTracerMeta): RunTracer {
         return {
             attempt,
             origin,
-            promptHash: AGENT_PROMPT_HASH,
-            toolsHash: AGENT_TOOLS_HASH,
+            promptHash: spec.promptHash,
+            toolsHash: spec.toolsHash,
         }
     }
 

@@ -13,6 +13,7 @@ import { createRunTracer } from '../../agent/runTrace.js';
 import type { AgentTraceExtra } from '../../agent/runTrace.js';
 import type { TracePayload } from '../../lib/trace.js';
 import type { FixtureInput } from '../../agent/tools/stubs.js';
+import { buildEvidenceReviewSpec } from '../../agent/specs/evidenceReview.js';
 
 const { insertTraceMock } = vi.hoisted(() => ({ insertTraceMock: vi.fn() }));
 
@@ -35,6 +36,8 @@ const INPUT: FixtureInput = {
         excerpt: 'Named token bucket but could not distinguish it from leaky bucket.',
     },
 };
+
+const SPEC = buildEvidenceReviewSpec(INPUT);
 
 const NO_DELAY = [0, 0];
 
@@ -109,14 +112,13 @@ async function run(
 ): Promise<void> {
     const tracer = createRunTracer({
         model: 'gpt-5.6-luna',
-        promptVersion: 'agent-test',
-        input: INPUT,
+        spec: SPEC,
         origin: 'test',
         ...(options.faults ? { faults: options.faults } : {}),
     });
 
     const result = await runAgent({
-        input: INPUT,
+        spec: SPEC,
         client,
         retryDelaysMs: NO_DELAY,
         hooks: tracer.hooks,

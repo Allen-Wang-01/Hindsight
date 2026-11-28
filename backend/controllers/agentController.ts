@@ -11,7 +11,9 @@ import { createFaultPlan, isFaultInjectionEnabled, parseFault } from '../agent/f
 import type { Fault, FaultPlan } from '../agent/faults.js'
 import { DEFAULT_BUDGET, DEFAULT_MODEL, runAgent } from '../agent/loop.js'
 import type { AgentBudget } from '../agent/loop.js'
-import { AGENT_PROMPT_VERSION } from '../agent/prompt.js'
+import { toolNamesOf } from '../agent/spec.js'
+import type { AgentSpec } from '../agent/spec.js'
+import { buildEvidenceReviewSpec } from '../agent/specs/evidenceReview.js'
 import {
     RunLimitError,
     cancelRun as cancelRegisteredRun,
@@ -92,7 +94,10 @@ function resolveMaxOutputTokens(body: Record<string, unknown>): number | undefin
  * Parses the requested fault specs into a plan. Returns null when none were
  * requested, or an error message when the request is rejected.
  */
-function resolveFaults(body: Record<string, unknown>): FaultPlan | null | string {
+function resolveFaults(
+    body: Record<string, unknown>,
+    toolNames: readonly string[]
+): FaultPlan | null | string {
     const raw = body['faults']
     if (raw === undefined || raw === null) return null
 
@@ -109,7 +114,7 @@ function resolveFaults(body: Record<string, unknown>): FaultPlan | null | string
 
     let faults: Fault[]
     try {
-        faults = raw.map(spec => parseFault(spec as string))
+        faults = raw.map(spec => parseFault(spec as string, toolNames))
     } catch (err) {
         return err instanceof Error ? err.message : String(err)
     }
@@ -166,7 +171,9 @@ export const createAgentRun = async (req: Request, res: Response): Promise<void>
         return
     }
 
-    const faults = resolveFaults(body)
+    const spec = buildEvidenceReviewSpec(input)
+
+    const faults = resolveFaults(body, toolNamesOf(spec))
     if (typeof faults === 'string') {
         res.status(400).json({ error: faults })
         return
@@ -185,7 +192,7 @@ export const createAgentRun = async (req: Request, res: Response): Promise<void>
             runId,
             userId,
             run: ctx =>
-                executeRun({ runId, userId, input, budget, faults, maxOutputTokens, ctx }),
+                executeRun({ runId, userId, input, spec, budget, faults, maxOutputTokens, ctx }),
         })
     } catch (err) {
         if (err instanceof RunLimitError) {
@@ -205,6 +212,7 @@ interface ExecuteRunParams {
     runId: string
     userId: string
     input: FixtureInput
+    spec: AgentSpec
     budget: AgentBudget
     faults: FaultPlan | null
     maxOutputTokens: number | undefined
@@ -220,17 +228,17 @@ async function executeRun({
     runId,
     userId,
     input,
+    spec,
     budget,
     faults,
     maxOutputTokens,
     ctx,
 }: ExecuteRunParams): Promise<void> {
     const tracer = createRunTracer({
+        spec,
         runId,
         userId,
         model: DEFAULT_MODEL,
-        promptVersion: AGENT_PROMPT_VERSION,
-        input,
         faults,
         origin: RUN_ORIGIN,
         hooks: createSseHooks(ctx.emit),
@@ -240,7 +248,10 @@ async function executeRun({
 
     try {
         const result = await runAgent({
-            input,
+            spec,
+            inputId: input.id,
+            runId,
+            toolContext: { userId },
             model: DEFAULT_MODEL,
             budget,
             faults,

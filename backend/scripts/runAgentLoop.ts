@@ -34,12 +34,14 @@
  * `npx tsx scripts/checkTraces.ts --run <runId>`.
  */
 import 'dotenv/config'
+import { randomUUID } from 'crypto'
 import { createFaultPlan, isFaultInjectionEnabled, parseFault } from '../agent/faults.js'
 import type { Fault } from '../agent/faults.js'
 import { DEFAULT_BUDGET, DEFAULT_MODEL, SILENT_LOGGER, runAgent } from '../agent/loop.js'
 import type { AgentHooks, AgentRunResult, TurnRecord } from '../agent/loop.js'
-import { AGENT_PROMPT_VERSION } from '../agent/prompt.js'
 import { createRunTracer } from '../agent/runTrace.js'
+import { toolNamesOf } from '../agent/spec.js'
+import { buildEvidenceReviewSpec } from '../agent/specs/evidenceReview.js'
 import { createLogger } from '../utils/logger.js'
 import { fixtureInputs } from '../agent/tools/stubs.js'
 
@@ -236,7 +238,7 @@ function printComparison(results: AgentRunResult[]): void {
     for (const result of results) {
         const t = result.totals
         console.log(
-            String(result.inputId).padEnd(14) +
+            (result.inputId ?? '-').padEnd(14) +
             String(t.turns).padEnd(8) +
             String(t.toolCalls).padEnd(8) +
             result.stopReason.padEnd(16) +
@@ -267,22 +269,25 @@ async function main(): Promise<void> {
         process.exit(1)
     }
 
-    let faults: Fault[] = []
-    try {
-        faults = faultSpecs.map(parseFault)
-    } catch (err) {
-        console.error(err instanceof Error ? err.message : String(err))
-        process.exit(1)
-    }
-
     const selected = only
         ? fixtureInputs.filter(input => input.id === only)
         : fixtureInputs
 
-    if (selected.length === 0) {
+    const firstInput = selected[0]
+    if (!firstInput) {
         console.error(
             `no fixture input named "${only}". available: ${fixtureInputs.map(i => i.id).join(', ')}`
         )
+        process.exit(1)
+    }
+
+    // Every evidence spec has the same tools, so any input's spec will do.
+    const toolNames = toolNamesOf(buildEvidenceReviewSpec(firstInput))
+    let faults: Fault[] = []
+    try {
+        faults = faultSpecs.map(spec => parseFault(spec, toolNames))
+    } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err))
         process.exit(1)
     }
 
@@ -311,12 +316,14 @@ async function main(): Promise<void> {
         // otherwise spend them all on the first run.
         const plan = createFaultPlan(faults)
         const displayHooks = wantsJson ? undefined : createHooks()
+        const spec = buildEvidenceReviewSpec(input)
+        const runId = randomUUID()
 
         const tracer = wantsTrace
             ? createRunTracer({
+                spec,
+                runId,
                 model,
-                promptVersion: AGENT_PROMPT_VERSION,
-                input,
                 faults: plan,
                 origin: 'runner',
                 ...(displayHooks ? { hooks: displayHooks } : {}),
@@ -328,7 +335,9 @@ async function main(): Promise<void> {
         let result: AgentRunResult
         try {
             result = await runAgent({
-                input,
+                spec,
+                inputId: input.id,
+                runId,
                 model,
                 budget,
                 logger,

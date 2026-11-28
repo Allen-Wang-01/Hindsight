@@ -5,8 +5,8 @@
  * and of the report prompt, because they evolve on separate schedules and the
  * trace has to be able to tell which one produced a row.
  */
-import { hashInput } from '../lib/hash.js'
-import type { FixtureInput } from './tools/stubs.js'
+import { hashInput } from '../../lib/hash.js'
+import type { FixtureInput } from '../tools/stubs.js'
 
 export const AGENT_PROMPT_VERSION = 'agent-v2'
 

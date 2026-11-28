@@ -254,6 +254,12 @@ export interface ToolContext {
      * the loop has moved on.
      */
     signal: AbortSignal
+    /** The run making the call; write tools record it as their source. */
+    runId: string
+    /** Absent on runs with no signed-in user, such as the terminal evidence runner. */
+    userId?: string
+    /** The conversation the run belongs to, when there is one. */
+    sessionId?: string
 }
 
 export type ToolHandler = (

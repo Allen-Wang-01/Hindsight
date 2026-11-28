@@ -9,15 +9,14 @@
  * real ones. They surface only in AgentRunResult.injectedFaults, which step B
  * writes to the trace so phase 4/5 can exclude these runs from failure rates.
  */
-import { TOOL_NAMES } from './tools/types.js'
-import type { ToolErrorCode, ToolName } from './tools/types.js'
+import type { ToolErrorCode } from './tools/types.js'
 
 export type FaultKind = 'tool-error' | 'tool-timeout' | 'stream-interrupt'
 
 export interface Fault {
     kind: FaultKind
     /** Tool to hit. Undefined means the next tool call, whatever it is. */
-    tool?: ToolName
+    tool?: string
     /** Error code for 'tool-error'. Defaults to 'internal'. */
     code?: ToolErrorCode
     /** Turn to hit for 'stream-interrupt'. Undefined means the next one. */
@@ -34,7 +33,7 @@ export interface FiredFault {
 
 export interface FaultPlan {
     /** Consumes a fault for this tool call, or returns null. */
-    takeToolFault(tool: ToolName, turn: number): Fault | null
+    takeToolFault(tool: string, turn: number): Fault | null
     /** Consumes a stream interruption for this turn. */
     takeStreamInterrupt(turn: number): boolean
     readonly fired: FiredFault[]
@@ -111,17 +110,14 @@ function isFaultKind(value: string): value is FaultKind {
     return (FAULT_KINDS as readonly string[]).includes(value)
 }
 
-function isToolName(value: string): value is ToolName {
-    return (TOOL_NAMES as readonly string[]).includes(value)
-}
-
 function isErrorCode(value: string): value is ToolErrorCode {
     return (ERROR_CODES as readonly string[]).includes(value)
 }
 
 /**
  * Parses one spec string. Throws on anything malformed — a mistyped fault that
- * silently produces a clean run is worse than an error.
+ * silently produces a clean run is worse than an error. Tool names are checked
+ * against `toolNames`, the tools of the spec the run will use.
  *
  *   tool-error                              next tool call fails
  *   tool-error:get_record                   next get_record fails
@@ -130,7 +126,7 @@ function isErrorCode(value: string): value is ToolErrorCode {
  *   stream-interrupt                        next turn's stream dies mid-flight
  *   stream-interrupt:2                      turn 2's stream dies
  */
-export function parseFault(spec: string): Fault {
+export function parseFault(spec: string, toolNames: readonly string[]): Fault {
     const [kind, target, code] = spec.split(':')
 
     if (!kind || !isFaultKind(kind)) {
@@ -150,8 +146,8 @@ export function parseFault(spec: string): Fault {
     const fault: Fault = { kind }
 
     if (target) {
-        if (!isToolName(target)) {
-            throw new Error(`unknown tool "${target}". expected one of: ${TOOL_NAMES.join(', ')}`)
+        if (!toolNames.includes(target)) {
+            throw new Error(`unknown tool "${target}". expected one of: ${toolNames.join(', ')}`)
         }
         fault.tool = target
     }

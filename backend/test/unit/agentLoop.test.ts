@@ -7,11 +7,12 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type OpenAI from 'openai';
-import { createFaultPlan } from '../../agent/faults.js';
+import { createFaultPlan, parseFault } from '../../agent/faults.js';
+import { toolNamesOf } from '../../agent/spec.js';
 import { createEstimator } from '../../agent/context.js';
 import { DEFAULT_BUDGET, runAgent } from '../../agent/loop.js';
 import type { AgentClient, AgentLogger, StreamRetry } from '../../agent/loop.js';
-import { AGENT_SYSTEM_PROMPT, buildEvidenceMessage } from '../../agent/prompt.js';
+import { buildEvidenceReviewSpec } from '../../agent/specs/evidenceReview.js';
 import { TOOL_HANDLERS } from '../../agent/tools/stubs.js';
 import type { FixtureInput } from '../../agent/tools/stubs.js';
 import type { ToolContext } from '../../agent/tools/types.js';
@@ -30,6 +31,8 @@ const INPUT: FixtureInput = {
         excerpt: 'Named token bucket but could not distinguish it from leaky bucket.',
     },
 };
+
+const SPEC = buildEvidenceReviewSpec(INPUT);
 
 // Retries with no backoff: the delays are real behaviour, but waiting for them
 // would make the suite slow without testing anything extra.
@@ -121,7 +124,7 @@ describe('runAgent stream retries', () => {
         const onStreamRetry = vi.fn<(retry: StreamRetry) => void>();
 
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             hooks: { onStreamRetry },
@@ -149,7 +152,7 @@ describe('runAgent stream retries', () => {
             { events: [terminal('response.completed', { output: [message('Done.')] })] },
         ]);
 
-        const result = await runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY });
+        const result = await runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY });
 
         expect(calls()).toBe(2);
         expect(result.turns[0]?.attempts).toBe(2);
@@ -168,7 +171,7 @@ describe('runAgent stream retries', () => {
             { events: [terminal('response.completed', { output: [message('Done.')] })] },
         ]);
 
-        const result = await runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY });
+        const result = await runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY });
 
         expect(calls()).toBe(2);
         expect(result.turns[0]?.attempts).toBe(2);
@@ -182,7 +185,7 @@ describe('runAgent stream retries', () => {
         ]);
 
         await expect(
-            runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY })
+            runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY })
         ).rejects.toThrow(/gave up after 3 attempts/);
 
         // Three attempts, not four: the delay list sets the ceiling.
@@ -202,7 +205,7 @@ describe('runAgent stream retries', () => {
             },
         ]);
 
-        const result = await runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY });
+        const result = await runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY });
 
         // Retrying would hit the same ceiling and bill for it twice.
         expect(calls()).toBe(1);
@@ -221,7 +224,7 @@ describe('runAgent cancellation', () => {
         ]);
 
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             signal: controller.signal,
@@ -255,7 +258,7 @@ describe('runAgent cancellation', () => {
         ]);
 
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             signal: controller.signal,
@@ -277,7 +280,7 @@ describe('runAgent cancellation', () => {
         const { client, calls } = createFakeClient([{ events: [finalTurn()] }]);
 
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             signal: controller.signal,
@@ -299,7 +302,7 @@ describe('runAgent tool failures', () => {
             { events: [finalTurn()] },
         ]);
 
-        const result = await runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY });
+        const result = await runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY });
 
         // The run survives: the contract says tools return errors, so a throw
         // is converted rather than propagated.
@@ -321,7 +324,7 @@ describe('runAgent tool failures', () => {
         ]);
 
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             toolTimeoutMs: 20,
@@ -330,6 +333,28 @@ describe('runAgent tool failures', () => {
         expect(result.turns[0]?.toolCalls[0]?.errorCode).toBe('timeout');
         // Freeing the loop is not enough — the query has to be told to stop.
         expect(captured?.signal.aborted).toBe(true);
+    });
+
+    it('passes runId and the tool context to the handler', async () => {
+        const handler = vi.spyOn(TOOL_HANDLERS, 'get_record');
+        const { client } = createFakeClient([
+            { events: [toolTurn('get_record', { record_id: '66a1f0c2e4b09a1d3c5f7a01' })] },
+            { events: [finalTurn()] },
+        ]);
+
+        await runAgent({
+            spec: SPEC,
+            client,
+            retryDelaysMs: NO_DELAY,
+            runId: 'run-ctx',
+            toolContext: { userId: 'user-1', sessionId: 'session-1' },
+        });
+
+        expect(handler.mock.calls[0]?.[1]).toMatchObject({
+            runId: 'run-ctx',
+            userId: 'user-1',
+            sessionId: 'session-1',
+        });
     });
 
     it('answers a repeated call with duplicate_call and does not run the tool twice', async () => {
@@ -341,7 +366,7 @@ describe('runAgent tool failures', () => {
             { events: [finalTurn()] },
         ]);
 
-        const result = await runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY });
+        const result = await runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY });
 
         expect(handler).toHaveBeenCalledTimes(1);
         expect(result.turns[0]?.toolCalls[0]?.ok).toBe(true);
@@ -363,7 +388,7 @@ describe('runAgent tool failures', () => {
 
         vi.stubEnv('AGENT_FAULT_INJECTION', 'on');
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             faults: createFaultPlan([{ kind: 'tool-error', code: 'invalid_argument' }]),
@@ -382,7 +407,7 @@ describe('runAgent tool failures', () => {
             { events: [finalTurn()] },
         ]);
 
-        const result = await runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY });
+        const result = await runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY });
 
         expect(handler).toHaveBeenCalledTimes(1);
         expect(result.turns[1]?.toolCalls[0]?.errorCode).toBe('duplicate_call');
@@ -411,7 +436,7 @@ describe('runAgent malformed tool calls', () => {
             { events: [finalTurn()] },
         ]);
 
-        const result = await runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY });
+        const result = await runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY });
 
         const call = result.turns[0]?.toolCalls[0];
         expect(call?.errorCode).toBe('invalid_argument');
@@ -428,7 +453,7 @@ describe('runAgent malformed tool calls', () => {
             { events: [finalTurn('Concluding without it.')] },
         ]);
 
-        const result = await runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY });
+        const result = await runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY });
 
         expect(result.turns[0]?.toolCalls[0]?.errorCode).toBe('not_found');
         expect(result.stopReason).toBe('model_done');
@@ -443,7 +468,7 @@ describe('runAgent malformed tool calls', () => {
             { events: [finalTurn()] },
         ]);
 
-        const result = await runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY });
+        const result = await runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY });
 
         expect(result.turns[0]?.toolCalls[0]?.errorCode).toBe('invalid_argument');
         const corrected = result.turns[1]?.toolCalls[0];
@@ -475,7 +500,7 @@ describe('runAgent cost ceiling', () => {
         ]);
 
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             budget: { ...DEFAULT_BUDGET, maxCostUsd: 0.001 },
@@ -494,7 +519,7 @@ describe('runAgent cost ceiling', () => {
             { events: [terminal('response.completed', { output: [message('Done.')], ...USAGE })] },
         ]);
 
-        const result = await runAgent({ input: INPUT, client, retryDelaysMs: NO_DELAY });
+        const result = await runAgent({ spec: SPEC, client, retryDelaysMs: NO_DELAY });
 
         expect(result.stopReason).toBe('model_done');
     });
@@ -527,17 +552,14 @@ describe('runAgent context ceiling', () => {
      * editing the system prompt must not break this test for unrelated reasons.
      */
     function preambleTokens(): number {
-        return createEstimator().estimate([
-            { role: 'developer', content: AGENT_SYSTEM_PROMPT },
-            { role: 'user', content: buildEvidenceMessage(INPUT) },
-        ]);
+        return createEstimator().estimate(SPEC.preamble);
     }
 
     /** What one record's result costs, measured from the tool itself. */
     async function recordTokens(recordId: string): Promise<number> {
         const outcome = await TOOL_HANDLERS.get_record(
             { record_id: recordId },
-            { signal: new AbortController().signal }
+            { signal: new AbortController().signal, runId: 'test-run' }
         );
         return createEstimator().estimate([
             {
@@ -567,7 +589,7 @@ describe('runAgent context ceiling', () => {
             + TURN_OVERHEAD_TOKENS;
 
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             logger,
@@ -587,7 +609,7 @@ describe('runAgent context ceiling', () => {
 
         // Smaller than the preamble, so there is nothing compaction can give up.
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             budget: { ...DEFAULT_BUDGET, maxInputTokens: 10 },
@@ -601,6 +623,16 @@ describe('runAgent context ceiling', () => {
 });
 
 describe('fault injection', () => {
+    it('checks a fault target against the tool names it is given', () => {
+        expect(parseFault('tool-error:record_progress', ['record_progress'])).toEqual({
+            kind: 'tool-error',
+            tool: 'record_progress',
+        });
+        expect(() => parseFault('tool-error:record_progress', toolNamesOf(SPEC))).toThrow(
+            /unknown tool "record_progress"/
+        );
+    });
+
     it('builds no plan while the env flag is off', () => {
         vi.stubEnv('AGENT_FAULT_INJECTION', '');
         expect(createFaultPlan([{ kind: 'tool-error' }])).toBeNull();
@@ -616,7 +648,7 @@ describe('fault injection', () => {
         ]);
 
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             faults: createFaultPlan([
@@ -640,7 +672,7 @@ describe('fault injection', () => {
         ]);
 
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             toolTimeoutMs: 20,
@@ -660,7 +692,7 @@ describe('fault injection', () => {
         ]);
 
         const result = await runAgent({
-            input: INPUT,
+            spec: SPEC,
             client,
             retryDelaysMs: NO_DELAY,
             hooks: { onStreamRetry },

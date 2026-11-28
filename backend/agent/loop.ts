@@ -11,6 +11,7 @@
  * when one trips, the run does not abort — it makes one final call with tools
  * withheld so the model still has to produce a conclusion from what it has.
  */
+import { randomUUID } from 'crypto'
 import OpenAI from 'openai'
 import { computeCost } from '../config/modelPricing.js'
 import { createLogger } from '../utils/logger.js'
@@ -18,24 +19,16 @@ import { compact, createEstimator, flattenConversation } from './context.js'
 import type { ConversationTurn } from './context.js'
 import { injectedErrorMessage } from './faults.js'
 import type { FaultPlan, FiredFault } from './faults.js'
-import { AGENT_TOOLS } from './tools/definitions.js'
-import { TOOL_HANDLERS } from './tools/stubs.js'
-import type { FixtureInput } from './tools/stubs.js'
+import type { AgentSpec, InputItem } from './spec.js'
 import { isToolError, toolError } from './tools/types.js'
 import type {
     RetrievalHit,
+    ToolContext,
     ToolErrorCode,
     ToolHandler,
-    ToolName,
     ToolOutcome,
     ToolResultMeta,
 } from './tools/types.js'
-import {
-    AGENT_PROMPT_VERSION,
-    AGENT_SYSTEM_PROMPT,
-    CONVERGE_MESSAGE,
-    buildEvidenceMessage,
-} from './prompt.js'
 
 /**
  * The one SDK method this loop calls. Narrow on purpose: a test satisfies it
@@ -219,7 +212,8 @@ function jitter(baseMs: number): number {
 }
 
 export interface AgentRunResult {
-    inputId: string
+    /** Caller-supplied label for the input; null when none was given. */
+    inputId: string | null
     model: string
     promptVersion: string
     turns: TurnRecord[]
@@ -237,9 +231,6 @@ export interface AgentRunResult {
     /** Faults that fired this run. Empty unless injection was on and requested. */
     injectedFaults: FiredFault[]
 }
-
-/** Items the Responses API accepts back as conversation history. */
-type InputItem = OpenAI.Responses.ResponseInputItem
 
 interface ParsedTurn {
     text: string
@@ -296,10 +287,6 @@ function parseResponse(response: OpenAI.Responses.Response): ParsedTurn {
     return parsed
 }
 
-function isKnownTool(name: string): name is ToolName {
-    return name in TOOL_HANDLERS
-}
-
 function describe(err: unknown): string {
     return err instanceof Error ? err.message : String(err)
 }
@@ -320,14 +307,15 @@ function abortReason(signal: AbortSignal | undefined): string | null {
 async function callTool(
     handler: ToolHandler,
     args: Record<string, unknown>,
-    timeoutMs: number
+    timeoutMs: number,
+    context: Omit<ToolContext, 'signal'>
 ): Promise<ToolOutcome> {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
 
     // Never rejects, so a throwing tool cannot take the run down and cannot
     // leave an unhandled rejection behind after the timeout wins the race.
-    const settled: Promise<ToolOutcome> = handler(args, { signal: controller.signal }).then(
+    const settled: Promise<ToolOutcome> = handler(args, { ...context, signal: controller.signal }).then(
         outcome => outcome,
         (err: unknown) => ({ result: toolError('internal', `tool threw: ${describe(err)}`) })
     )
@@ -516,8 +504,15 @@ async function callModel({
 }
 
 export interface RunAgentParams {
-    input: FixtureInput
+    spec: AgentSpec
+    /** Label for logs and the result. */
+    inputId?: string
+    /** Defaults to a fresh uuid. Pass the tracer's id so tools and trace rows agree. */
+    runId?: string
+    /** Passed to every tool call alongside runId. */
+    toolContext?: { userId?: string; sessionId?: string }
     model?: string
+    /** Defaults to spec.budget. */
     budget?: AgentBudget
     hooks?: AgentHooks
     /**
@@ -546,9 +541,12 @@ export interface RunAgentParams {
 }
 
 export async function runAgent({
-    input,
+    spec,
+    inputId,
+    runId = randomUUID(),
+    toolContext,
     model = DEFAULT_MODEL,
-    budget = DEFAULT_BUDGET,
+    budget = spec.budget,
     hooks,
     maxOutputTokens,
     client = getDefaultClient(),
@@ -561,11 +559,11 @@ export async function runAgent({
     const startedAt = Date.now()
     const log = logger ?? createLogger('agent')
 
-    // Never compacted: the instructions and the evidence being judged.
-    const preamble: InputItem[] = [
-        { role: 'developer', content: AGENT_SYSTEM_PROMPT },
-        { role: 'user', content: buildEvidenceMessage(input) },
-    ]
+    // Never compacted.
+    const preamble: InputItem[] = spec.preamble
+    const handlers = spec.handlers
+    const callContext: Omit<ToolContext, 'signal'> = { runId, ...toolContext }
+    const label = inputId ?? null
     /** The conversation, grouped so compaction can work a whole turn at a time. */
     let contextTurns: ConversationTurn[] = []
     const estimator = createEstimator()
@@ -581,7 +579,13 @@ export async function runAgent({
     /** Null once any turn comes back unpriced — the ceiling is then unenforceable. */
     let spentUsd: number | null = 0
 
-    log.info('run_started', { inputId: input.id, model, promptVersion: AGENT_PROMPT_VERSION })
+    log.info('run_started', {
+        runId,
+        agent: spec.name,
+        inputId: label,
+        model,
+        promptVersion: spec.promptVersion,
+    })
 
     // Spread into every request so the ceiling applies to the convergence call
     // too — a truncated convergence is the same failure as a truncated turn.
@@ -644,7 +648,7 @@ export async function runAgent({
             request: {
                 model,
                 input: conversation,
-                tools: AGENT_TOOLS,
+                tools: spec.tools,
                 parallel_tool_calls: false,
                 include: ['reasoning.encrypted_content'],
                 store: false,
@@ -747,12 +751,14 @@ export async function runAgent({
                 errorCode = 'invalid_argument'
             }
 
-            if (output === undefined && !isKnownTool(call.name)) {
+            const knownHandler = Object.hasOwn(handlers, call.name) ? handlers[call.name] : undefined
+
+            if (output === undefined && knownHandler === undefined) {
                 output = toolError('not_found', `no tool named ${call.name}`)
                 errorCode = 'not_found'
             }
 
-            if (output === undefined && isKnownTool(call.name)) {
+            if (output === undefined && knownHandler !== undefined) {
                 const key = callKey(call.name, parsedArguments)
                 const firstSeenTurn = seenCalls.get(key)
 
@@ -785,12 +791,13 @@ export async function runAgent({
                         // timeout path end it, rather than faking the error.
                         const handler: ToolHandler = fault?.kind === 'tool-timeout'
                             ? () => new Promise<ToolOutcome>(() => { })
-                            : TOOL_HANDLERS[call.name]
+                            : knownHandler
 
                         const outcome = await callTool(
                             handler,
                             parsedArguments as Record<string, unknown>,
-                            toolTimeoutMs
+                            toolTimeoutMs,
+                            callContext
                         )
                         output = outcome.result
                         resultMeta = outcome.meta
@@ -855,7 +862,7 @@ export async function runAgent({
         hooks?.onTurnStart?.(turnIndex + 1)
 
         const convergeInput = flattenConversation(preamble, contextTurns, [
-            { role: 'user', content: CONVERGE_MESSAGE },
+            { role: 'user', content: spec.convergeMessage },
         ])
 
         const call = await callModel({
@@ -933,7 +940,8 @@ export async function runAgent({
     }
 
     log.info('run_finished', {
-        inputId: input.id,
+        runId,
+        inputId: label,
         stopReason,
         ...(stopDetail ? { stopDetail } : {}),
         turns: totals.turns,
@@ -943,9 +951,9 @@ export async function runAgent({
     })
 
     return {
-        inputId: input.id,
+        inputId: label,
         model,
-        promptVersion: AGENT_PROMPT_VERSION,
+        promptVersion: spec.promptVersion,
         turns,
         finalText: turns[turns.length - 1]?.text ?? '',
         stopReason,
