@@ -1,0 +1,62 @@
+import type { AgentBudget } from '../loop.js'
+import {
+    GOAL_CHAT_CONVERGE_MESSAGE,
+    GOAL_CHAT_PROMPT_HASH,
+    GOAL_CHAT_PROMPT_VERSION,
+    GOAL_CHAT_SYSTEM_PROMPT,
+} from '../prompts/goalChat.js'
+import type { AgentSpec, InputItem } from '../spec.js'
+import { GOAL_HANDLERS } from '../tools/goalHandlers.js'
+import { GOAL_TOOLS, GOAL_TOOLS_HASH } from '../tools/goalTools.js'
+import type { ToolHandler } from '../tools/types.js'
+
+export const GOAL_CHAT_CALL_SITE = 'goal_chat_turn'
+
+export const GOAL_CHAT_BUDGET: AgentBudget = {
+    maxTurns: 8,
+    maxToolCalls: 12,
+    maxInputTokens: 300_000,
+    maxCostUsd: 0.2,
+}
+
+export interface GoalChatContext {
+    /** Rendered conversation so far (see context/history.ts). */
+    history: InputItem[]
+    activeGoalsText: string
+    workingSetText: string
+    userMessage: string
+    sessionId: string
+    /** Defaults to GOAL_HANDLERS; tests pass handlers bound to their database. */
+    handlers?: Record<string, ToolHandler>
+}
+
+function textOf(item: InputItem): string {
+    return 'content' in item && typeof item.content === 'string' ? item.content : JSON.stringify(item)
+}
+
+/** Preamble order keeps the stable part first for prompt caching: prompt, history, active goals, working set, message. */
+export function buildGoalChatSpec(ctx: GoalChatContext): AgentSpec {
+    const preamble: InputItem[] = [
+        { role: 'developer', content: GOAL_CHAT_SYSTEM_PROMPT },
+        ...ctx.history,
+        { role: 'developer', content: ctx.activeGoalsText },
+        { role: 'developer', content: ctx.workingSetText },
+        { role: 'user', content: ctx.userMessage },
+    ]
+    return {
+        name: 'goal_chat',
+        callSite: GOAL_CHAT_CALL_SITE,
+        promptVersion: GOAL_CHAT_PROMPT_VERSION,
+        promptHash: GOAL_CHAT_PROMPT_HASH,
+        toolsHash: GOAL_TOOLS_HASH,
+        tools: GOAL_TOOLS,
+        handlers: ctx.handlers ?? GOAL_HANDLERS,
+        preamble,
+        convergeMessage: GOAL_CHAT_CONVERGE_MESSAGE,
+        budget: GOAL_CHAT_BUDGET,
+        traceInput: {
+            input: { sessionId: ctx.sessionId, message: ctx.userMessage },
+            text: preamble.map(textOf).join('\n\n'),
+        },
+    }
+}

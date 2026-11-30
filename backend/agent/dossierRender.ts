@@ -11,7 +11,7 @@ function plural(n: number, word: string): string {
     return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
-function describeReason(reason: StatusReason): string {
+export function describeReason(reason: StatusReason): string {
     switch (reason.code) {
         case 'goal_overdue':
             return `goal is ${plural(reason.daysOverdue, 'day')} past its due date ${reason.dueDate}`
