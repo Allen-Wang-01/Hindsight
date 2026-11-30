@@ -38,6 +38,12 @@ export interface AgentTraceExtra {
     faultInjection?: boolean
     /** Faults that fired while this row's call was in flight. */
     injectedFaults?: FiredFault[]
+    /** The conversation the run belongs to. */
+    sessionId?: string
+    /** What the run was given up front. First row of the run only. */
+    manifest?: unknown
+    /** Dossiers this turn read, with the version it saw. */
+    fetched?: { tool: string; goalId: string; version: number }[]
 }
 
 export interface RunTracerMeta {
@@ -48,6 +54,9 @@ export interface RunTracerMeta {
     runId?: string
     userId?: string
     recordId?: string
+    sessionId?: string
+    /** Recorded in `extra.manifest` on the run's first row. */
+    manifest?: unknown
     /** The run's fault plan, read as it fires. */
     faults?: FaultPlan | null
     origin?: string
@@ -85,6 +94,7 @@ export function createRunTracer(meta: RunTracerMeta): RunTracer {
     /** Text streamed by the attempt in flight. */
     let streamed = ''
     let inputWritten = false
+    let manifestWritten = false
     /** How many of faults.fired have already been claimed by a row. */
     let firedClaimed = 0
 
@@ -125,12 +135,32 @@ export function createRunTracer(meta: RunTracerMeta): RunTracer {
     }
 
     function baseExtra(): AgentTraceExtra {
-        return {
+        const extra: AgentTraceExtra = {
             attempt,
             origin,
             promptHash: spec.promptHash,
             toolsHash: spec.toolsHash,
         }
+        if (meta.sessionId) extra.sessionId = meta.sessionId
+        if (meta.manifest !== undefined && !manifestWritten) {
+            manifestWritten = true
+            extra.manifest = meta.manifest
+        }
+        return extra
+    }
+
+    /** Tool calls as the trace stores them: summaries, without full results. */
+    function traceToolCalls(turn: TurnRecord) {
+        return turn.toolCalls.map(({ output: _output, goal: _goal, ...summary }) => summary)
+    }
+
+    function fetchedBy(turn: TurnRecord): AgentTraceExtra['fetched'] {
+        const fetched = turn.toolCalls.flatMap((call) =>
+            call.goal?.version !== undefined
+                ? [{ tool: call.name, goalId: call.goal.goalId, version: call.goal.version }]
+                : [],
+        )
+        return fetched.length > 0 ? fetched : undefined
     }
 
     // insertTrace never throws; finish()/fail() waits for the batch.
@@ -155,12 +185,14 @@ export function createRunTracer(meta: RunTracerMeta): RunTracer {
             ...claimFaults(),
         }
         if (result?.stopDetail) extra.stopDetail = result.stopDetail
+        const fetched = fetchedBy(turn)
+        if (fetched) extra.fetched = fetched
 
         write({
             ...baseRow(),
             turnIndex: turn.turn,
             reasoning: turn.text,
-            toolCalls: turn.toolCalls,
+            toolCalls: traceToolCalls(turn),
             inputTokens: turn.inputTokens,
             outputTokens: turn.outputTokens,
             totalTokens: turn.inputTokens + turn.outputTokens,

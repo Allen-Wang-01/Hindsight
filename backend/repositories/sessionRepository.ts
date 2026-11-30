@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { sessions, type NewSession, type Session, type WorkingSetEntry } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
@@ -44,4 +44,33 @@ export async function updateWorkingSet(
 
 export async function touch(sessionId: string, lastMessageAt: Date, db: Db = pg): Promise<void> {
     await db.update(sessions).set({ lastMessageAt }).where(eq(sessions.id, sessionId))
+}
+
+/** A lock older than this is treated as left behind by a crashed process. */
+export const RUN_LOCK_TTL_MINUTES = 10
+
+/** Takes the session's run lock if it is free or stale. Returns false when another run holds it. */
+export async function tryAcquireRun(sessionId: string, runId: string, db: Db = pg): Promise<boolean> {
+    const rows = await db
+        .update(sessions)
+        .set({ activeRunId: runId, activeRunStartedAt: sql`now()` })
+        .where(
+            and(
+                eq(sessions.id, sessionId),
+                or(
+                    isNull(sessions.activeRunId),
+                    lt(sessions.activeRunStartedAt, sql`now() - make_interval(mins => ${RUN_LOCK_TTL_MINUTES})`),
+                ),
+            ),
+        )
+        .returning({ id: sessions.id })
+    return rows.length > 0
+}
+
+/** Releases the lock only if this run still holds it. */
+export async function releaseRun(sessionId: string, runId: string, db: Db = pg): Promise<void> {
+    await db
+        .update(sessions)
+        .set({ activeRunId: null, activeRunStartedAt: null })
+        .where(and(eq(sessions.id, sessionId), eq(sessions.activeRunId, runId)))
 }

@@ -8,11 +8,13 @@ import type { AgentRunResult, ToolCallRecord, TurnRecord } from '../../agent/loo
 
 const TOOL_CALL: ToolCallRecord = {
     turn: 1,
+    callId: 'call_1',
     name: 'search_records',
     arguments: { query: 'rate limiting' },
     ok: true,
     durationMs: 12,
     resultMeta: { count: 2 },
+    output: { count: 2, results: [] },
 };
 
 const TURN: TurnRecord = {

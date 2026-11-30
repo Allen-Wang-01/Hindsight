@@ -1,0 +1,266 @@
+import { eq } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SILENT_LOGGER } from '../../agent/loop.js'
+import { memoryChanges, sessions, type User } from '../../db/schema/index.js'
+import { resetClock, setClockForTests } from '../../lib/clock.js'
+import { createFakeAgentClient, requestText, type ScriptedTurn } from '../helpers/fakeAgentClient.js'
+import { createTestDb, insertTestUser, type TestDb } from '../helpers/testDb.js'
+
+const { insertTraceMock } = vi.hoisted(() => ({ insertTraceMock: vi.fn() }))
+
+vi.mock('../../db/client.js', () => ({ pg: {}, closeDb: async () => {} }))
+vi.mock('../../lib/trace.js', () => ({
+    insertTrace: insertTraceMock,
+    hashInput: (text: string) => `sha256-${text.length}`,
+}))
+
+const conversations = await import('../../services/conversationService.js')
+const goals = await import('../../services/goalService.js')
+const tracking = await import('../../services/trackingService.js')
+const sessionRepo = await import('../../repositories/sessionRepository.js')
+const messageRepo = await import('../../repositories/messageRepository.js')
+const { createFaultPlan } = await import('../../agent/faults.js')
+const { DomainValidationError, NotFoundError, SessionBusyError } = await import('../../services/errors.js')
+
+const START = new Date('2026-11-27T10:00:00Z')
+
+let t: TestDb
+let user: User
+
+beforeAll(async () => {
+    t = await createTestDb()
+})
+
+afterAll(async () => {
+    await t.close()
+})
+
+beforeEach(async () => {
+    await t.truncateAll()
+    insertTraceMock.mockReset()
+    user = await insertTestUser(t.db)
+    let ticks = 0
+    setClockForTests(() => new Date(START.getTime() + ticks++ * 1000))
+})
+
+afterEach(() => {
+    resetClock()
+    vi.unstubAllEnvs()
+})
+
+function send(sessionId: string | null, text: string, turns: ScriptedTurn[], extra: Record<string, unknown> = {}) {
+    const fake = createFakeAgentClient(turns)
+    const run = conversations.sendMessage(user.id, sessionId, text, {
+        client: fake.client,
+        db: t.db,
+        logger: SILENT_LOGGER,
+        ...extra,
+    })
+    return { fake, run }
+}
+
+async function sessionRow(sessionId: string) {
+    const [row] = await t.db.select().from(sessions).where(eq(sessions.id, sessionId))
+    return row
+}
+
+const CREATE_GOAL = {
+    name: 'create_goal',
+    args: { type: 'learning', title: 'JLPT N3', milestones: [{ title: 'Grammar book' }] },
+}
+
+describe('sendMessage: a full turn', () => {
+    it('starts a session, runs the tools, and saves both messages, the tool calls and the working set', async () => {
+        const { run } = send(null, ' I want to pass JLPT N3 ', [
+            { text: 'Creating it.', calls: [CREATE_GOAL] },
+            { text: 'Your goal is set up.' },
+        ])
+        const { sessionId, runId, result } = await run
+        expect(result.stopReason).toBe('model_done')
+
+        const history = await messageRepo.listBySession(sessionId, t.db)
+        expect(history.map((m) => [m.role, m.content])).toEqual([
+            ['user', 'I want to pass JLPT N3'],
+            ['assistant', 'Your goal is set up.'],
+        ])
+        const assistant = history[1]!
+        expect(assistant).toMatchObject({ runId, stopReason: 'model_done' })
+        expect(assistant.turns).toEqual([
+            { turn: 1, text: 'Creating it.' },
+            { turn: 2, text: 'Your goal is set up.' },
+        ])
+
+        const [goal] = await goals.listGoals(user.id, {}, t.db)
+        expect(assistant.toolCalls).toHaveLength(1)
+        expect(assistant.toolCalls[0]).toMatchObject({
+            name: 'create_goal',
+            ok: true,
+            goalId: goal!.id,
+            goalVersion: 1,
+            turn: 1,
+            seq: 0,
+        })
+        expect((assistant.toolCalls[0]!.result as { dossier: string }).dossier).toContain('"Grammar book"')
+
+        // The write carries the session and run as its source.
+        const changes = await t.db.select().from(memoryChanges)
+        expect(changes.every((c) => c.sourceSessionId === sessionId && c.sourceRunId === runId)).toBe(true)
+
+        const row = await sessionRow(sessionId)
+        expect(row?.workingSet.map((e) => e.goalId)).toEqual([goal!.id])
+        expect(row?.lastMessageAt).not.toBeNull()
+        expect(row?.activeRunId).toBeNull()
+    })
+
+    it('remembers the goal in a brand-new session through the active goal list, not the old history', async () => {
+        await send(null, 'I want to pass JLPT N3', [{ calls: [CREATE_GOAL] }, { text: 'Done.' }]).run
+
+        const { fake, run } = send(null, 'How is my Japanese going?', [{ text: 'You have one goal.' }])
+        const { manifest } = await run
+        const text = requestText(fake.requests[0])
+
+        expect(text).toMatch(/Active goals:\n- \S+ "JLPT N3" \(learning\) · in_progress/)
+        expect(text).toContain('Working set: empty')
+        expect(text).not.toContain('I want to pass JLPT N3')
+        expect(manifest.preloaded.history.messages).toBe(0)
+        expect(manifest.preloaded.activeGoals.total).toBe(1)
+    })
+
+    it('replays the history of the same session and refreshes a dossier that changed in between', async () => {
+        const first = await send(null, 'I want to pass JLPT N3', [{ calls: [CREATE_GOAL] }, { text: 'Done.' }]).run
+        const [goal] = await goals.listGoals(user.id, {}, t.db)
+        await tracking.recordProgress(user.id, goal!.id, { summary: 'Studied kanji on the web app' }, { db: t.db })
+
+        const { fake, run } = send(first.sessionId, 'What did we set up?', [{ text: 'A goal with one milestone.' }])
+        const { manifest } = await run
+        const text = requestText(fake.requests[0])
+
+        expect(text).toContain('] I want to pass JLPT N3')
+        expect(text).toContain('create_goal {"type":"learning"')
+        expect(text).toContain('Studied kanji on the web app')
+        expect(manifest.preloaded.refreshedGoals).toEqual([goal!.id])
+        expect(manifest.preloaded.history.messages).toBe(2)
+    })
+
+    it('loads a goal it wrote to without reading into the working set', async () => {
+        const goal = await goals.createGoal(user.id, { type: 'project', title: 'Ship v1' }, { db: t.db })
+        const { run } = send(null, 'I wrote the README', [
+            { calls: [{ name: 'record_progress', args: { goal_id: goal.id, summary: 'Wrote the README' } }] },
+            { text: 'Recorded.' },
+        ])
+        const { sessionId } = await run
+
+        const row = await sessionRow(sessionId)
+        expect(row?.workingSet).toHaveLength(1)
+        expect(row?.workingSet[0]).toMatchObject({ goalId: goal.id, version: 2 })
+        expect(row?.workingSet[0]?.rendered).toContain('Wrote the README')
+
+        const [, assistant] = await messageRepo.listBySession(sessionId, t.db)
+        expect(assistant?.toolCalls[0]).toMatchObject({ goalId: goal.id, goalVersion: null })
+    })
+
+    it('preloads goals into a new session and rejects an unknown one before creating anything', async () => {
+        const goal = await goals.createGoal(user.id, { type: 'project', title: 'Ship v1' }, { db: t.db })
+        const { fake, run } = send(null, 'Let us talk about this one', [{ text: 'Sure.' }], {
+            preloadGoalIds: [goal.id],
+        })
+        const { manifest } = await run
+        expect(requestText(fake.requests[0])).toContain(`Goal ${goal.id} (version 1)`)
+        expect(manifest.preloaded.preloadedGoals).toEqual([goal.id])
+
+        const before = await t.db.select().from(sessions)
+        await expect(
+            send(null, 'hi', [{ text: 'x' }], { preloadGoalIds: ['missing'] }).run,
+        ).rejects.toBeInstanceOf(NotFoundError)
+        expect(await t.db.select().from(sessions)).toHaveLength(before.length)
+    })
+})
+
+describe('sendMessage: failures', () => {
+    it('rejects an empty message and an unknown session', async () => {
+        await expect(send(null, '   ', []).run).rejects.toBeInstanceOf(DomainValidationError)
+        await expect(send('missing', 'hi', []).run).rejects.toBeInstanceOf(NotFoundError)
+    })
+
+    it('keeps going after an injected tool failure and records it', async () => {
+        vi.stubEnv('AGENT_FAULT_INJECTION', 'on')
+        const goal = await goals.createGoal(user.id, { type: 'project', title: 'Ship v1' }, { db: t.db })
+        const progress = { name: 'record_progress', args: { goal_id: goal.id, summary: 'x' } }
+        const { run } = send(null, 'I did x', [{ calls: [progress] }, { calls: [progress] }, { text: 'Recorded.' }], {
+            faults: createFaultPlan([{ kind: 'tool-error', tool: 'record_progress' }]),
+        })
+        const { sessionId, result } = await run
+
+        expect(result.injectedFaults).toHaveLength(1)
+        const [, assistant] = await messageRepo.listBySession(sessionId, t.db)
+        expect(assistant?.toolCalls.map((c) => [c.ok, c.errorCode])).toEqual([
+            [false, 'internal'],
+            [true, null],
+        ])
+    })
+
+    it('saves a cancelled run as an aborted reply', async () => {
+        const controller = new AbortController()
+        const { run } = send(null, 'Hello', [{ text: 'Half a', then: () => controller.abort() }], {
+            signal: controller.signal,
+        })
+        const { sessionId, result } = await run
+        expect(result.stopReason).toBe('aborted')
+
+        const [, assistant] = await messageRepo.listBySession(sessionId, t.db)
+        expect(assistant).toMatchObject({ role: 'assistant', stopReason: 'aborted' })
+    })
+
+    it('saves an error reply with the finished turns, releases the lock, and rethrows', async () => {
+        const goal = await goals.createGoal(user.id, { type: 'project', title: 'Ship v1' }, { db: t.db })
+        const first = await send(null, 'hi', [{ text: 'Hello.' }]).run
+
+        const { run } = send(first.sessionId, 'Read it', [
+            { text: 'Reading.', calls: [{ name: 'get_goal_dossier', args: { goal_id: goal.id } }] },
+            { failToOpen: new Error('provider down') },
+        ])
+        await expect(run).rejects.toThrow('provider down')
+
+        const history = await messageRepo.listBySession(first.sessionId, t.db)
+        const failed = history.at(-1)
+        expect(failed).toMatchObject({ role: 'assistant', stopReason: 'error', content: '' })
+        expect(failed?.turns).toEqual([{ turn: 1, text: 'Reading.' }])
+        expect(failed?.toolCalls[0]).toMatchObject({ name: 'get_goal_dossier', goalVersion: 1 })
+        expect((await sessionRow(first.sessionId))?.activeRunId).toBeNull()
+    })
+
+    it('rejects a second run while the session is busy, but takes over a stale lock', async () => {
+        const first = await send(null, 'hi', [{ text: 'Hello.' }]).run
+        expect(await sessionRepo.tryAcquireRun(first.sessionId, 'other-run', t.db)).toBe(true)
+
+        await expect(send(first.sessionId, 'again', [{ text: 'x' }]).run).rejects.toBeInstanceOf(SessionBusyError)
+
+        // Older than the lock TTL: left behind by a crashed process.
+        await t.db
+            .update(sessions)
+            .set({ activeRunStartedAt: new Date(Date.now() - 11 * 60 * 1000) })
+            .where(eq(sessions.id, first.sessionId))
+        const { result } = await send(first.sessionId, 'again', [{ text: 'Back.' }]).run
+        expect(result.finalText).toBe('Back.')
+    })
+})
+
+describe('sendMessage: trace', () => {
+    it('writes goal chat rows with the session, the manifest once, and dossier reads, but no full results', async () => {
+        const goal = await goals.createGoal(user.id, { type: 'project', title: 'Ship v1' }, { db: t.db })
+        const { run } = send(null, 'Read it', [
+            { calls: [{ name: 'get_goal_dossier', args: { goal_id: goal.id } }] },
+            { text: 'Done.' },
+        ])
+        const { sessionId } = await run
+
+        const rows = insertTraceMock.mock.calls.map(([row]) => row as Record<string, any>)
+        expect(rows).toHaveLength(2)
+        expect(rows.every((r) => r.callSite === 'goal_chat_turn' && r.extra.sessionId === sessionId)).toBe(true)
+        expect(rows.filter((r) => r.extra.manifest !== undefined)).toHaveLength(1)
+        expect(rows[0]?.extra.manifest.preloaded.activeGoals.ids).toEqual([goal.id])
+        expect(rows[0]?.extra.fetched).toEqual([{ tool: 'get_goal_dossier', goalId: goal.id, version: 1 }])
+        expect(rows[0]?.toolCalls[0]).not.toHaveProperty('output')
+        expect(rows[0]?.toolCalls[0]).not.toHaveProperty('goal')
+    })
+})

@@ -18,6 +18,15 @@ export type DomainErrorCode =
     | 'invalid_order'
     | 'todo_not_open'
     | 'invalid_reference'
+    | 'empty_message'
+
+/** Another run is already answering in this session. */
+export class SessionBusyError extends Error {
+    constructor(readonly sessionId: string) {
+        super(`session is busy: ${sessionId}`)
+        this.name = 'SessionBusyError'
+    }
+}
 
 export class DomainValidationError extends Error {
     constructor(

@@ -1,0 +1,300 @@
+// Goal chat conversations: one user message is one agent run, with history, goals and dossiers as context.
+import { randomUUID } from 'node:crypto'
+import { pg } from '../db/client.js'
+import type { Session, WorkingSetEntry } from '../db/schema/index.js'
+import type { Db } from '../db/types.js'
+import { loadActiveGoals } from '../agent/context/activeGoals.js'
+import { renderHistory } from '../agent/context/history.js'
+import { addToWorkingSet, refreshWorkingSet, renderWorkingSet } from '../agent/context/workingSet.js'
+import { createEstimator } from '../agent/context.js'
+import { renderDossier } from '../agent/dossierRender.js'
+import type { FaultPlan } from '../agent/faults.js'
+import { DEFAULT_MODEL, runAgent } from '../agent/loop.js'
+import type {
+    AgentClient,
+    AgentHooks,
+    AgentLogger,
+    AgentRunResult,
+    ToolCallRecord,
+    TurnRecord,
+} from '../agent/loop.js'
+import { createRunTracer } from '../agent/runTrace.js'
+import { buildGoalChatSpec } from '../agent/specs/goalChat.js'
+import { createGoalHandlers } from '../agent/tools/goalHandlers.js'
+import { now } from '../lib/clock.js'
+import * as messageRepo from '../repositories/messageRepository.js'
+import * as sessionRepo from '../repositories/sessionRepository.js'
+import { getDossier } from './dossierService.js'
+import { DomainValidationError, NotFoundError, SessionBusyError } from './errors.js'
+
+export interface SendMessageOptions {
+    /** Goals to load into the working set of a new session. Ignored when continuing one. */
+    preloadGoalIds?: string[]
+    hooks?: AgentHooks
+    signal?: AbortSignal
+    faults?: FaultPlan | null
+    client?: AgentClient
+    model?: string
+    logger?: AgentLogger
+    db?: Db
+    /** Write the run to llm_traces. Defaults to true. */
+    trace?: boolean
+    /** Recorded on trace rows to tell entry points apart. */
+    origin?: string
+}
+
+/** What the run was given before it started; written to the first trace row. */
+export interface GoalChatManifest {
+    preloaded: {
+        preloadedGoals: string[]
+        activeGoals: { ids: string[]; total: number }
+        workingSet: { goalId: string; version: number }[]
+        refreshedGoals: string[]
+        droppedGoals: string[]
+        history: { messages: number; omittedMessages: number; omittedResults: number }
+        estimatedTokens: {
+            systemPrompt: number
+            history: number
+            activeGoals: number
+            workingSet: number
+            message: number
+        }
+    }
+}
+
+export interface SendMessageResult {
+    sessionId: string
+    runId: string
+    result: AgentRunResult
+    manifest: GoalChatManifest
+}
+
+/**
+ * Runs one message in a session. A null sessionId starts a new session with this message.
+ * Only one run per session at a time; a second one gets SessionBusyError.
+ * A run that throws still saves an assistant message (stop_reason 'error') before rethrowing.
+ */
+export async function sendMessage(
+    userId: string,
+    sessionId: string | null,
+    text: string,
+    opts: SendMessageOptions = {},
+): Promise<SendMessageResult> {
+    const db = opts.db ?? pg
+    const message = text.trim()
+    if (message.length === 0) throw new DomainValidationError('empty_message', 'Message must not be empty')
+
+    const runId = randomUUID()
+    const preloadGoalIds = sessionId === null ? (opts.preloadGoalIds ?? []) : []
+    const session =
+        sessionId === null
+            ? await startSession(userId, runId, preloadGoalIds, db)
+            : await lockSession(userId, sessionId, runId, db)
+
+    try {
+        return await runInSession(userId, session, runId, message, preloadGoalIds, opts, db)
+    } finally {
+        await sessionRepo.releaseRun(session.id, runId, db)
+    }
+}
+
+async function startSession(userId: string, runId: string, preloadGoalIds: string[], db: Db): Promise<Session> {
+    // Checked before the session exists, so a bad id leaves nothing behind.
+    let workingSet: WorkingSetEntry[] = []
+    for (const goalId of preloadGoalIds) {
+        const dossier = await getDossier(userId, goalId, db)
+        workingSet = addToWorkingSet(workingSet, {
+            goalId,
+            version: dossier.version,
+            rendered: renderDossier(dossier),
+        }).entries
+    }
+    const session = await sessionRepo.insert({ userId, workingSet }, db)
+    await sessionRepo.tryAcquireRun(session.id, runId, db)
+    return session
+}
+
+async function lockSession(userId: string, sessionId: string, runId: string, db: Db): Promise<Session> {
+    const session = await sessionRepo.findById(userId, sessionId, db)
+    if (!session) throw new NotFoundError('session', sessionId)
+    if (!(await sessionRepo.tryAcquireRun(session.id, runId, db))) throw new SessionBusyError(session.id)
+    return session
+}
+
+async function runInSession(
+    userId: string,
+    session: Session,
+    runId: string,
+    message: string,
+    preloadGoalIds: string[],
+    opts: SendMessageOptions,
+    db: Db,
+): Promise<SendMessageResult> {
+    const model = opts.model ?? DEFAULT_MODEL
+
+    const priorMessages = await messageRepo.listBySession(session.id, db)
+    const refreshed = await refreshWorkingSet(userId, session.workingSet, db)
+    const activeGoals = await loadActiveGoals(userId, db)
+    const history = renderHistory(priorMessages)
+    const workingSetText = renderWorkingSet(refreshed.entries)
+
+    const spec = buildGoalChatSpec({
+        history: history.items,
+        activeGoalsText: activeGoals.text,
+        workingSetText,
+        userMessage: message,
+        sessionId: session.id,
+        handlers: createGoalHandlers(db),
+    })
+
+    const estimate = createEstimator().estimate
+    const manifest: GoalChatManifest = {
+        preloaded: {
+            preloadedGoals: preloadGoalIds,
+            activeGoals: { ids: activeGoals.goals.map((g) => g.goalId), total: activeGoals.totalActive },
+            workingSet: refreshed.entries.map((e) => ({ goalId: e.goalId, version: e.version })),
+            refreshedGoals: refreshed.refreshed,
+            droppedGoals: refreshed.dropped,
+            history: {
+                messages: history.messages,
+                omittedMessages: history.omittedMessages,
+                omittedResults: history.omittedResults,
+            },
+            estimatedTokens: {
+                systemPrompt: estimate(spec.preamble.slice(0, 1)),
+                history: history.estimatedTokens,
+                activeGoals: estimate([{ role: 'developer', content: activeGoals.text }]),
+                workingSet: estimate([{ role: 'developer', content: workingSetText }]),
+                message: estimate([{ role: 'user', content: message }]),
+            },
+        },
+    }
+
+    // Business time of each tool call, and the turns finished so far (for a run that throws).
+    const callTimes = new Map<ToolCallRecord, Date>()
+    const finishedTurns: TurnRecord[] = []
+    const hooks: AgentHooks = {
+        ...opts.hooks,
+        onToolEnd(call) {
+            callTimes.set(call, now())
+            opts.hooks?.onToolEnd?.(call)
+        },
+        onTurnEnd(turn) {
+            finishedTurns.push(turn)
+            opts.hooks?.onTurnEnd?.(turn)
+        },
+    }
+
+    const tracer =
+        opts.trace === false
+            ? null
+            : createRunTracer({
+                  spec,
+                  runId,
+                  model,
+                  userId,
+                  sessionId: session.id,
+                  manifest,
+                  faults: opts.faults ?? null,
+                  origin: opts.origin ?? 'chat',
+                  hooks,
+              })
+
+    await messageRepo.insertUserMessage({ sessionId: session.id, content: message, runId, occurredAt: now() }, db)
+
+    const finish = async (turns: TurnRecord[], content: string, stopReason: string) => {
+        await messageRepo.insertAssistantMessage(
+            {
+                sessionId: session.id,
+                content,
+                runId,
+                turns: turns.map((t) => ({ turn: t.turn, text: t.text })),
+                stopReason,
+                occurredAt: now(),
+            },
+            toolCallRows(turns, callTimes),
+            db,
+        )
+        const workingSet = await updatedWorkingSet(userId, refreshed.entries, turns, db)
+        await sessionRepo.updateWorkingSet(session.id, workingSet, db)
+        await sessionRepo.touch(session.id, now(), db)
+    }
+
+    let result: AgentRunResult
+    try {
+        result = await runAgent({
+            spec,
+            runId,
+            toolContext: { userId, sessionId: session.id },
+            model,
+            hooks: tracer?.hooks ?? hooks,
+            ...(opts.signal ? { signal: opts.signal } : {}),
+            ...(opts.faults ? { faults: opts.faults } : {}),
+            ...(opts.client ? { client: opts.client } : {}),
+            ...(opts.logger ? { logger: opts.logger } : {}),
+        })
+    } catch (err) {
+        await tracer?.fail(err)
+        await finish(finishedTurns, '', 'error')
+        throw err
+    }
+
+    await tracer?.finish(result)
+    await finish(result.turns, result.finalText, result.stopReason)
+    return { sessionId: session.id, runId, result, manifest }
+}
+
+function toolCallRows(turns: TurnRecord[], callTimes: Map<ToolCallRecord, Date>): messageRepo.NewToolCall[] {
+    return turns.flatMap((turn) =>
+        turn.toolCalls.map((call, seq) => ({
+            turn: turn.turn,
+            seq,
+            name: call.name,
+            arguments: call.arguments,
+            result: call.output,
+            ok: call.ok,
+            errorCode: call.errorCode ?? null,
+            goalId: call.goal?.goalId ?? null,
+            goalVersion: call.goal?.version ?? null,
+            durationMs: call.durationMs,
+            occurredAt: callTimes.get(call) ?? now(),
+        })),
+    )
+}
+
+/**
+ * Applies the run's tool calls in order: a dossier read adds the fresh copy; a write moves the goal
+ * to most recent (the next run's refresh re-renders it), or loads it if it was not in the set.
+ */
+async function updatedWorkingSet(
+    userId: string,
+    entries: WorkingSetEntry[],
+    turns: TurnRecord[],
+    db: Db,
+): Promise<WorkingSetEntry[]> {
+    let next = entries
+    for (const call of turns.flatMap((t) => t.toolCalls)) {
+        const goal = call.goal
+        if (!goal) continue
+        if (goal.version !== undefined && goal.rendered !== undefined) {
+            next = addToWorkingSet(next, { goalId: goal.goalId, version: goal.version, rendered: goal.rendered }).entries
+            continue
+        }
+        const existing = next.find((e) => e.goalId === goal.goalId)
+        if (existing) {
+            next = addToWorkingSet(next, existing).entries
+            continue
+        }
+        try {
+            const dossier = await getDossier(userId, goal.goalId, db)
+            next = addToWorkingSet(next, {
+                goalId: goal.goalId,
+                version: dossier.version,
+                rendered: renderDossier(dossier),
+            }).entries
+        } catch (err) {
+            if (!(err instanceof NotFoundError)) throw err
+        }
+    }
+    return next
+}

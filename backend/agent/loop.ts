@@ -128,6 +128,8 @@ function isBudgetStop(reason: StopReason): boolean {
 
 export interface ToolCallRecord {
     turn: number
+    /** The provider's call id. */
+    callId: string
     name: string
     /** Parsed arguments, or the raw string when the model emitted invalid JSON. */
     arguments: unknown
@@ -137,6 +139,10 @@ export interface ToolCallRecord {
     durationMs: number
     /** What the tool returned, summarised. Absent on failed and skipped calls. */
     resultMeta?: ToolResultMeta
+    /** The full result sent back to the model, ToolError included. Not written to traces. */
+    output: unknown
+    /** The goal the call touched, from ToolOutcome.goal. Not written to traces. */
+    goal?: ToolOutcome['goal']
 }
 
 export interface TurnRecord {
@@ -741,6 +747,7 @@ export async function runAgent({
             let errorCode: ToolErrorCode | undefined
             let resultMeta: ToolResultMeta | undefined
             let recordIds: string[] | undefined
+            let goal: ToolOutcome['goal']
 
             try {
                 parsedArguments = JSON.parse(call.rawArguments) as unknown
@@ -802,6 +809,7 @@ export async function runAgent({
                         output = outcome.result
                         resultMeta = outcome.meta
                         recordIds = outcome.recordIds
+                        goal = outcome.goal
                         if (outcome.hits) {
                             retrievalHits.push(...outcome.hits)
                         }
@@ -825,12 +833,15 @@ export async function runAgent({
             toolCallCount += 1
             const record: ToolCallRecord = {
                 turn: turnIndex,
+                callId: call.callId,
                 name: call.name,
                 arguments: parsedArguments,
                 ok,
                 ...(errorCode ? { errorCode } : {}),
                 durationMs: Date.now() - callStartedAt,
                 ...(resultMeta ? { resultMeta } : {}),
+                output,
+                ...(goal ? { goal } : {}),
             }
             turn.toolCalls.push(record)
             hooks?.onToolEnd?.(record)
