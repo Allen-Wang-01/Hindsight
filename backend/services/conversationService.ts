@@ -25,7 +25,7 @@ import { now } from '../lib/clock.js'
 import * as messageRepo from '../repositories/messageRepository.js'
 import * as sessionRepo from '../repositories/sessionRepository.js'
 import { getDossier } from './dossierService.js'
-import { DomainValidationError, NotFoundError, SessionBusyError } from './errors.js'
+import { ConversationRunError, DomainValidationError, NotFoundError, SessionBusyError } from './errors.js'
 
 export interface SendMessageOptions {
     /** Goals to load into the working set of a new session. Ignored when continuing one. */
@@ -72,7 +72,8 @@ export interface SendMessageResult {
 /**
  * Runs one message in a session. A null sessionId starts a new session with this message.
  * Only one run per session at a time; a second one gets SessionBusyError.
- * A run that throws still saves an assistant message (stop_reason 'error') before rethrowing.
+ * A run that throws still saves an assistant message (stop_reason 'error'), then throws
+ * ConversationRunError with the session and run ids. Errors before that are thrown as they are.
  */
 export async function sendMessage(
     userId: string,
@@ -236,7 +237,7 @@ async function runInSession(
     } catch (err) {
         await tracer?.fail(err)
         await finish(finishedTurns, '', 'error')
-        throw err
+        throw new ConversationRunError(session.id, runId, err)
     }
 
     await tracer?.finish(result)

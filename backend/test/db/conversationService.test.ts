@@ -20,7 +20,9 @@ const tracking = await import('../../services/trackingService.js')
 const sessionRepo = await import('../../repositories/sessionRepository.js')
 const messageRepo = await import('../../repositories/messageRepository.js')
 const { createFaultPlan } = await import('../../agent/faults.js')
-const { DomainValidationError, NotFoundError, SessionBusyError } = await import('../../services/errors.js')
+const { ConversationRunError, DomainValidationError, NotFoundError, SessionBusyError } = await import(
+    '../../services/errors.js'
+)
 
 const START = new Date('2026-11-27T10:00:00Z')
 
@@ -219,7 +221,10 @@ describe('sendMessage: failures', () => {
             { text: 'Reading.', calls: [{ name: 'get_goal_dossier', args: { goal_id: goal.id } }] },
             { failToOpen: new Error('provider down') },
         ])
-        await expect(run).rejects.toThrow('provider down')
+        const error = await run.catch((err: unknown) => err)
+        expect(error).toBeInstanceOf(ConversationRunError)
+        expect(error).toMatchObject({ sessionId: first.sessionId, message: 'run failed: provider down' })
+        expect((error as Error).cause).toEqual(new Error('provider down'))
 
         const history = await messageRepo.listBySession(first.sessionId, t.db)
         const failed = history.at(-1)
@@ -227,6 +232,23 @@ describe('sendMessage: failures', () => {
         expect(failed?.turns).toEqual([{ turn: 1, text: 'Reading.' }])
         expect(failed?.toolCalls[0]).toMatchObject({ name: 'get_goal_dossier', goalVersion: 1 })
         expect((await sessionRow(first.sessionId))?.activeRunId).toBeNull()
+    })
+
+    it('reports the new session id when the very first message fails, so the next one can continue it', async () => {
+        const error = (await send(null, 'Hello', [{ failToOpen: new Error('provider down') }]).run.catch(
+            (err: unknown) => err,
+        )) as InstanceType<typeof ConversationRunError>
+        expect(error).toBeInstanceOf(ConversationRunError)
+
+        const history = await messageRepo.listBySession(error.sessionId, t.db)
+        expect(history.map((m) => [m.role, m.stopReason, m.runId])).toEqual([
+            ['user', null, error.runId],
+            ['assistant', 'error', error.runId],
+        ])
+
+        const { sessionId } = await send(error.sessionId, 'Again', [{ text: 'Hi.' }]).run
+        expect(sessionId).toBe(error.sessionId)
+        expect(await messageRepo.listBySession(sessionId, t.db)).toHaveLength(4)
     })
 
     it('rejects a second run while the session is busy, but takes over a stale lock', async () => {

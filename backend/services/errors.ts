@@ -28,6 +28,18 @@ export class SessionBusyError extends Error {
     }
 }
 
+/** The agent run failed after the session and user message were saved; carries their ids. */
+export class ConversationRunError extends Error {
+    constructor(
+        readonly sessionId: string,
+        readonly runId: string,
+        cause: unknown,
+    ) {
+        super(`run failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+        this.name = 'ConversationRunError'
+    }
+}
+
 export class DomainValidationError extends Error {
     constructor(
         readonly code: DomainErrorCode,

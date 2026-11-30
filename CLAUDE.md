@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A goal-focused personal agent: it remembers the full history of each of the user's goals and proactively moves them forward. The codebase is being rebuilt from the old **Hindsight** app (notes + weekly reports). The design and step-by-step plan live in `dev-notes/GOAL_AGENT_REDESIGN_PLAN.md`; each step has its own plan file in `dev-notes/`. Check them before starting a step.
 
-Step 0 (foundation and cleanup) is done: the old note, report, saved-memory and Python analytics code has been removed. Step 1 (goal domain data layer) is done: tables, repositories, services and status rules, with no HTTP routes or agent tools yet.
+Step 0 (foundation and cleanup) is done: the old note, report, saved-memory and Python analytics code has been removed. Step 1 (goal domain data layer) is done: tables, repositories, services and status rules. Step 2 (conversation runtime) is code-complete and awaiting the terminal acceptance run: a multi-turn goal chat agent with real goal tools, usable from `scripts/chat.ts`; no conversation HTTP routes or UI yet (step 3).
 
 ## Commands
 
@@ -29,26 +29,49 @@ npm run db:migrate   # drizzle-kit migrate: apply pending migrations
 
 Backend runs on port 3001.
 
+Scripts (from `backend/`, run with `npx tsx`):
+- `scripts/chat.ts` — interactive goal chat as the demo user against the shared database. `--session <id>` continues a conversation, `--preload <goalId>`, `--fault <spec>`, `--model`, `--log`, `--no-trace`.
+- `scripts/runAgentLoop.ts` — the evidence review demo over fixture inputs.
+- `scripts/checkTraces.ts` — inspect `llm_traces` (`--run <runId>` replays one run).
+- `scripts/checkDb.ts` — database connectivity check.
+
 ## Architecture
 
 ### Agent harness (`backend/agent/`)
-- `loop.ts` — the agent loop. No orchestration framework: one while loop that tracks turns, tool calls, tokens, cost and latency. Exits when the model stops calling tools; turn/tool-call ceilings trigger one final call with tools withheld.
-- `tools/` — tool definitions (`definitions.ts`), handlers (`stubs.ts`, currently fixture-backed stubs) and shared types.
-- `context.ts` — conversation size estimation and compaction.
-- `runRegistry.ts` — active-run limits (global and per user), 90 s run deadline, cancellation, abort on shutdown.
-- `faults.ts` — fault injection (tool error / timeout / stream interrupt), enabled only when `AGENT_FAULT_INJECTION=on`.
-- `runTrace.ts` — writes each run's trajectory to `llm_traces`.
+- `loop.ts` — the agent loop. No orchestration framework: one while loop that tracks turns, tool calls, tokens, cost and latency. Exits when the model stops calling tools; turn/tool-call ceilings trigger one final call with tools withheld. Business-agnostic: everything run-specific comes from an `AgentSpec`.
+- `spec.ts` — `AgentSpec`: name, trace `call_site`, prompt version and hash, tools and handlers, preamble (sent first on every call, never compacted), converge message, budget, and the first trace row's input. Specs are built per run.
+- `specs/` — `evidenceReview.ts` (the `/agent` demo, fixture-backed stub tools, `call_site = 'agent_turn'`) and `goalChat.ts` (the goal chat agent, `call_site = 'goal_chat_turn'`). `prompts/` holds each spec's system prompt.
+- `tools/` — evidence review stubs (`definitions.ts`, `stubs.ts`), goal tools (`goalTools.ts` definitions, `goalHandlers.ts` handlers) and shared types (`types.ts`).
+  - Handlers get `ToolContext { signal, runId, userId?, sessionId? }`; goal tools pass `{ sessionId, runId }` to the services as the write source and return `internal` when there is no `userId`.
+  - Goal handlers validate arguments with zod (`strict: false` on the definitions, so argument errors stay observable) and map errors: `NotFoundError` → `not_found`, `DomainValidationError` → `invalid_argument` with the domain code in `error.reason`, anything else → `internal` (details only in logs).
+  - `ToolOutcome.goal` (`{ goalId, version?, rendered? }`) tells the system which goal a call touched; it never reaches the model. Only dossier reads (`get_goal_dossier`, `create_goal`) carry `version` and `rendered`.
+- `context/` — goal chat context: `activeGoals.ts` (one line per active goal, up to 20), `workingSet.ts` (dossiers loaded in the conversation, up to 5, refreshed by version), `history.ts` (text replay of the conversation, 200k-token budget).
+- `dossierRender.ts` — renders a `GoalDossier` as compact text for the model, with every id.
+- `context.ts` — conversation size estimation and in-run compaction.
+- `runRegistry.ts` — active-run limits (global and per user), 90 s run deadline, cancellation, abort on shutdown. In-process; used by the `/agent` demo.
+- `faults.ts` — fault injection (tool error / timeout / stream interrupt), enabled only when `AGENT_FAULT_INJECTION=on`. Fault targets are checked against the spec's tool names.
+- `runTrace.ts` — writes each run's trajectory to `llm_traces`, one row per model call. Tool calls are stored as summaries (no full results). `extra` carries `sessionId`, the run's `manifest` (first row only) and `fetched` (dossiers read that turn, with version).
 - `sseEvents.ts` — SSE event shapes streamed to the frontend.
-- Routes: `/api/agent/*` (`routes/agent.ts`, `controllers/agentController.ts`). Stream paths end in `/stream` and authenticate via the refresh cookie, since `EventSource` cannot send headers.
+- Routes: `/api/agent/*` (`routes/agent.ts`, `controllers/agentController.ts`), evidence review demo only. Stream paths end in `/stream` and authenticate via the refresh cookie, since `EventSource` cannot send headers.
+
+### Conversations
+- Tables (`db/schema/conversations.ts`): `sessions` (title, `working_set` jsonb, `last_message_at`, run lock), `messages` (user and assistant; assistant rows keep each turn's narration and `stop_reason`), `message_tool_calls` (every tool call with arguments, full result, outcome, goal id and, for dossier reads, the goal version).
+- `services/conversationService.ts` — `sendMessage(userId, sessionId | null, text, opts)` runs one message as one agent run: lock → load or create the session → read history, refresh the working set, load active goals → save the user message → run the goal chat spec → save the assistant message and its tool calls → update the working set and `last_message_at` → unlock.
+  - A session is created by its first message (`sessionId = null`, optional `preloadGoalIds`); there are no empty sessions.
+  - One run per session: `sessions.active_run_id` is taken with a conditional update and released in `finally`. A lock older than 10 minutes is treated as stale. A busy session throws `SessionBusyError`.
+  - A run that throws still saves an assistant message with `stop_reason = 'error'`, then throws `ConversationRunError` carrying `sessionId` and `runId` (the original error is its `cause`), so a failed first message still yields the new session's id. Errors before the run (empty message, unknown session or preload goal, busy session) are thrown as they are. A cancelled run is not an error: it saves `aborted` and returns normally.
+  - Working set after a run: dossier reads add the fresh copy; a write to a goal already in the set marks it most recent (the next run's version check re-renders it); a write to a goal not in the set loads its dossier. Least recently used entries are evicted past 5.
+- Goal chat preamble order, stable parts first for prompt caching: system prompt → history → active goals (with the current time) → working set → the new message.
+- Titles are not generated yet (`sessions.title` stays null until step 3).
 
 ### Goal domain
 - Tables (`db/schema/goals.ts`, `tracking.ts`, `memoryChanges.ts`): `goals`, `milestones`, `todos`, `progress_events`, `blockers`, `memory_changes`.
-- `services/goalService.ts` — goals (create, update, complete, archive, reopen), milestones and todos. `services/trackingService.ts` — progress, todo check-off, blockers, activity, status. `services/dossierService.ts` — the L1 dossier (`getDossier`) and its version.
+- `services/goalService.ts` — goals (create, update, complete, archive, reopen), milestones and todos. `createGoal` can take initial milestones and todos (a todo points at a milestone by index) and creates them all in one transaction at version 1. `services/trackingService.ts` — progress, todo check-off, blockers, activity, status. `services/dossierService.ts` — the goal dossier, one consistent snapshot of a goal's full current state (`getDossier`), and its version.
 - Every write goes through `mutateGoal` (`services/goalMutation.ts`): one transaction that locks the goal row, applies the change, bumps `goals.version` and writes `memory_changes`. Completions (todo, milestone) and progress write a progress event instead of a memory change, so activity shows them once.
 - Activity is not a table: it merges `progress_events` with applied `memory_changes` (`repositories/activityRepository.ts`).
 - Status (`achieved` / `archived` / `off_track` / `stalled` / `in_progress`) is computed on read by the pure function `domain/goalStatus.ts`; it is never stored.
 - Services throw `NotFoundError` (also for other users' goals) and `DomainValidationError` (with a `code`) from `services/errors.ts`.
-- Child-table repositories filter by `goalId` only; services must check ownership through the goal first.
+- Child-table repositories filter by `goalId` only; services must check ownership through the goal first. Likewise `messageRepository` filters by `sessionId` only; check the session's owner first.
 
 ### Auth
 - Access token (JWT, 15 min) in the `Authorization` header; refresh token (JWT, 7 days) in an httpOnly cookie. Only a SHA-256 hash of the refresh token is stored; `/auth/refresh` rotates it.
