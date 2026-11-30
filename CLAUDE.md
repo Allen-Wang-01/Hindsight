@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A goal-focused personal agent: it remembers the full history of each of the user's goals and proactively moves them forward. The codebase is being rebuilt from the old **Hindsight** app (notes + weekly reports). The design and step-by-step plan live in `dev-notes/GOAL_AGENT_REDESIGN_PLAN.md`; each step has its own plan file in `dev-notes/`. Check them before starting a step.
 
-Step 0 (foundation and cleanup) is done: the old note, report, saved-memory and Python analytics code has been removed. Step 1 (goal domain data layer) is done: tables, repositories, services and status rules. Step 2 (conversation runtime) is code-complete and awaiting the terminal acceptance run: a multi-turn goal chat agent with real goal tools, usable from `scripts/chat.ts`; no conversation HTTP routes or UI yet (step 3).
+Step 0 (foundation and cleanup) is done: the old note, report, saved-memory and Python analytics code has been removed. Step 1 (goal domain data layer) is done: tables, repositories, services and status rules. Step 2 (conversation runtime) is done: a multi-turn goal chat agent with real goal tools, usable from `scripts/chat.ts`. Its end-to-end acceptance (cross-session memory, confirmation before goal changes, fault injection) is deferred to step 3 and will be checked in the frontend. No conversation HTTP routes or UI yet (step 3).
 
 ## Commands
 
