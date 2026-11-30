@@ -17,6 +17,7 @@ export type DomainErrorCode =
     | 'goal_already_active'
     | 'invalid_order'
     | 'todo_not_open'
+    | 'invalid_reference'
 
 export class DomainValidationError extends Error {
     constructor(

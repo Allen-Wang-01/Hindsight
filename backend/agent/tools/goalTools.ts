@@ -1,0 +1,213 @@
+// Goal tool definitions for the goal chat agent. strict is false: handlers validate arguments themselves.
+import type OpenAI from 'openai'
+import { hashInput } from '../../lib/hash.js'
+
+type JsonSchema = Record<string, unknown>
+
+const DATE = 'Calendar date as YYYY-MM-DD.'
+const VERBATIM = "Keep the user's own wording and language."
+
+const goalId: JsonSchema = {
+    type: 'string',
+    description: 'Goal id from the active goal list or a dossier. Never invent one.',
+}
+const milestoneId: JsonSchema = { type: 'string', description: 'Milestone id from the goal dossier.' }
+const todoId: JsonSchema = { type: 'string', description: 'Todo id from the goal dossier.' }
+const blockerId: JsonSchema = { type: 'string', description: 'Blocker id from the goal dossier.' }
+const title = (what: string): JsonSchema => ({ type: 'string', description: `${what} ${VERBATIM}` })
+const nullableDate = (what: string): JsonSchema => ({
+    type: ['string', 'null'],
+    description: `${what} ${DATE} Pass null to clear it.`,
+})
+const nullableText = (what: string): JsonSchema => ({
+    type: ['string', 'null'],
+    description: `${what} ${VERBATIM} Pass null to clear it.`,
+})
+
+function tool(name: string, description: string, properties: JsonSchema, required: string[]): OpenAI.Responses.Tool {
+    return {
+        type: 'function',
+        name,
+        strict: false,
+        description,
+        parameters: { type: 'object', properties, required },
+    }
+}
+
+export const GOAL_TOOLS: OpenAI.Responses.Tool[] = [
+    tool(
+        'get_goal_dossier',
+        'Read the full current state of one goal: status with reasons, milestones, open todos, open blockers, ' +
+            'recent progress and the next step, with every id you need for other tools. ' +
+            'Read it before changing a goal you have not looked at in this conversation, ' +
+            'or when the working set shows it is not loaded.',
+        { goal_id: goalId },
+        ['goal_id'],
+    ),
+    tool(
+        'create_goal',
+        'Create a new goal, optionally with its initial milestones and todos in the same call. ' +
+            'Use it once the user has said what they want to achieve; do not create goals they did not ask for.',
+        {
+            type: {
+                type: 'string',
+                enum: ['learning', 'project'],
+                description: 'learning: building a skill or passing an exam. project: shipping or finishing something.',
+            },
+            title: title('Short name of the goal.'),
+            description: nullableText('What the goal is about.'),
+            motivation: nullableText('Why the user wants it.'),
+            success_criteria: nullableText('How the user will know it is achieved.'),
+            baseline: nullableText('Where the user is starting from.'),
+            due_date: nullableDate('Target date for the whole goal.'),
+            milestones: {
+                type: 'array',
+                description: 'Initial milestones, in order.',
+                items: {
+                    type: 'object',
+                    properties: { title: title('Milestone name.'), due_date: nullableDate('Milestone due date.') },
+                    required: ['title'],
+                },
+            },
+            todos: {
+                type: 'array',
+                description: 'Initial todos, in order.',
+                items: {
+                    type: 'object',
+                    properties: {
+                        title: title('Todo text.'),
+                        due_date: nullableDate('Todo due date.'),
+                        milestone_index: {
+                            type: 'integer',
+                            description: '0-based index into the milestones array of this call, to attach the todo to it.',
+                        },
+                    },
+                    required: ['title'],
+                },
+            },
+        },
+        ['type', 'title'],
+    ),
+    tool(
+        'update_goal',
+        "Change a goal's title, description, motivation, success criteria, baseline or due date. " +
+            'Pass only the fields that change. A new due date changes the commitment: restate it and get the ' +
+            "user's confirmation before calling.",
+        {
+            goal_id: goalId,
+            title: title('New goal name.'),
+            description: nullableText('What the goal is about.'),
+            motivation: nullableText('Why the user wants it.'),
+            success_criteria: nullableText('How the user will know it is achieved.'),
+            baseline: nullableText('Where the user is starting from.'),
+            due_date: nullableDate('Target date for the whole goal.'),
+        },
+        ['goal_id'],
+    ),
+    tool(
+        'set_goal_lifecycle',
+        'Complete, archive or reopen a goal. Completing or archiving ends the goal: restate what will happen ' +
+            "and get the user's confirmation in an earlier message before calling.",
+        {
+            goal_id: goalId,
+            action: {
+                type: 'string',
+                enum: ['complete', 'archive', 'reopen'],
+                description: 'complete: achieved. archive: set aside without achieving. reopen: make active again.',
+            },
+        },
+        ['goal_id', 'action'],
+    ),
+    tool(
+        'add_milestone',
+        'Add a milestone at the end of a goal\'s milestone list.',
+        { goal_id: goalId, title: title('Milestone name.'), due_date: nullableDate('Milestone due date.') },
+        ['goal_id', 'title'],
+    ),
+    tool(
+        'update_milestone',
+        "Rename a milestone or change its due date. Pass only the fields that change.",
+        {
+            goal_id: goalId,
+            milestone_id: milestoneId,
+            title: title('New milestone name.'),
+            due_date: nullableDate('Milestone due date.'),
+        },
+        ['goal_id', 'milestone_id'],
+    ),
+    tool(
+        'complete_milestone',
+        'Mark a milestone as done when the user says they reached it. Calling it on a done milestone changes nothing.',
+        { goal_id: goalId, milestone_id: milestoneId },
+        ['goal_id', 'milestone_id'],
+    ),
+    tool(
+        'add_todo',
+        'Add a todo at the end of a goal\'s todo list, optionally attached to a milestone.',
+        {
+            goal_id: goalId,
+            title: title('Todo text.'),
+            due_date: nullableDate('Todo due date.'),
+            milestone_id: { type: ['string', 'null'], description: 'Milestone id to attach the todo to.' },
+        },
+        ['goal_id', 'title'],
+    ),
+    tool(
+        'update_todo',
+        'Change a todo\'s text, due date or milestone. Pass only the fields that change.',
+        {
+            goal_id: goalId,
+            todo_id: todoId,
+            title: title('New todo text.'),
+            due_date: nullableDate('Todo due date.'),
+            milestone_id: { type: ['string', 'null'], description: 'Milestone id to attach to; null to detach.' },
+        },
+        ['goal_id', 'todo_id'],
+    ),
+    tool(
+        'set_todo_status',
+        'Check off, reopen or drop a todo. done when the user did it, dropped when they decided not to, ' +
+            'open to undo either. Setting the status it already has changes nothing.',
+        {
+            goal_id: goalId,
+            todo_id: todoId,
+            status: { type: 'string', enum: ['done', 'open', 'dropped'] },
+        },
+        ['goal_id', 'todo_id', 'status'],
+    ),
+    tool(
+        'record_progress',
+        'Record something the user did toward a goal. Call it whenever the user reports progress, then tell ' +
+            'them it was recorded. For a finished todo or milestone use set_todo_status or complete_milestone instead.',
+        {
+            goal_id: goalId,
+            summary: title('One sentence on what the user did, with any numbers they gave.'),
+            occurred_at: {
+                type: 'string',
+                description: `When it happened, if not today: ${DATE} or an ISO 8601 timestamp. Never in the future.`,
+            },
+        },
+        ['goal_id', 'summary'],
+    ),
+    tool(
+        'report_blocker',
+        'Record something that is stopping the user. If the dossier already lists the same blocker, pass its ' +
+            'blocker_id to count another occurrence instead of creating a duplicate; otherwise pass a title.',
+        {
+            goal_id: goalId,
+            blocker_id: { type: 'string', description: 'Existing blocker id, to count it again.' },
+            title: title('Short name of a new blocker.'),
+            description: { type: 'string', description: `Details of a new blocker. ${VERBATIM}` },
+        },
+        ['goal_id'],
+    ),
+    tool(
+        'resolve_blocker',
+        'Mark a blocker resolved when the user says it no longer stops them.',
+        { goal_id: goalId, blocker_id: blockerId },
+        ['goal_id', 'blocker_id'],
+    ),
+]
+
+/** Fingerprint of the definitions above, recorded on every goal chat trace row. */
+export const GOAL_TOOLS_HASH = hashInput(JSON.stringify(GOAL_TOOLS))

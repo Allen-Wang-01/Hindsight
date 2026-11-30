@@ -31,6 +31,12 @@ export interface CreateGoalInput {
     typeData?: Record<string, unknown>
 }
 
+/** Optional initial plan for createGoal. A todo may point at one of these milestones by index. */
+export interface InitialPlanInput {
+    milestones?: { title: string; dueDate?: string | null }[]
+    todos?: { title: string; dueDate?: string | null; milestoneIndex?: number | null }[]
+}
+
 export type GoalFieldsInput = Partial<Omit<CreateGoalInput, 'type'>>
 
 function normalizeGoalFields(input: GoalFieldsInput): GoalFieldsInput {
@@ -45,27 +51,60 @@ function normalizeGoalFields(input: GoalFieldsInput): GoalFieldsInput {
     return out
 }
 
-export async function createGoal(userId: string, input: CreateGoalInput, opts: MutationOptions = {}): Promise<Goal> {
+/** Creates a goal, plus any initial milestones and todos, in one transaction at version 1. */
+export async function createGoal(
+    userId: string,
+    input: CreateGoalInput & InitialPlanInput,
+    opts: MutationOptions = {},
+): Promise<Goal> {
     const db = opts.db ?? pg
     const type = requireGoalType(input.type)
     const fields = normalizeGoalFields(input)
+    const plannedMilestones = (input.milestones ?? []).map((m) => ({
+        title: requireTitle(m.title, 'milestone title'),
+        dueDate: requireDate(m.dueDate ?? null),
+    }))
+    const plannedTodos = (input.todos ?? []).map((td) => {
+        const index = td.milestoneIndex ?? null
+        if (index !== null && (!Number.isInteger(index) || index < 0 || index >= plannedMilestones.length)) {
+            throw new DomainValidationError('invalid_reference', `No initial milestone at index ${index}`)
+        }
+        return { title: requireTitle(td.title, 'todo title'), dueDate: requireDate(td.dueDate ?? null), index }
+    })
+
     return db.transaction(async (tx) => {
         const at = now()
         // created_at is business time for goals; status rules count idle days from it.
         const goal = await goalRepo.insert({ ...fields, userId, type, title: fields.title!, createdAt: at }, tx)
+        const changes: ChangeDraft[] = [
+            { entity: 'goal', entityId: goal.id, kind: 'create', newValue: snapshotGoal(goal) },
+        ]
+
+        const milestoneIds: string[] = []
+        for (const [position, m] of plannedMilestones.entries()) {
+            const milestone = await milestoneRepo.insert({ goalId: goal.id, ...m, position }, tx)
+            milestoneIds.push(milestone.id)
+            changes.push({ entity: 'milestone', entityId: milestone.id, kind: 'create', newValue: m })
+        }
+
+        for (const [position, td] of plannedTodos.entries()) {
+            const milestoneId = td.index === null ? null : milestoneIds[td.index]!
+            const values = { title: td.title, dueDate: td.dueDate, milestoneId }
+            const todo = await todoRepo.insert({ goalId: goal.id, ...values, position }, tx)
+            changes.push({ entity: 'todo', entityId: todo.id, kind: 'create', newValue: values })
+        }
+
         await changeRepo.insertMany(
-            [
-                {
-                    goalId: goal.id,
-                    userId,
-                    entity: 'goal',
-                    entityId: goal.id,
-                    kind: 'create',
-                    newValue: snapshotGoal(goal),
-                    occurredAt: at,
-                    ...sourceColumns(opts.source),
-                },
-            ],
+            changes.map((c) => ({
+                goalId: goal.id,
+                userId,
+                entity: c.entity,
+                entityId: c.entityId,
+                kind: c.kind,
+                newValue: c.newValue,
+                occurredAt: at,
+                ...sourceColumns(opts.source),
+            })),
             tx,
         )
         return goal

@@ -19,6 +19,8 @@ const service = await import('../../services/goalService.js')
 const changeRepo = await import('../../repositories/memoryChangeRepository.js')
 const progressRepo = await import('../../repositories/progressEventRepository.js')
 const goalRepo = await import('../../repositories/goalRepository.js')
+const milestoneRepo = await import('../../repositories/milestoneRepository.js')
+const todoRepo = await import('../../repositories/todoRepository.js')
 const { DomainValidationError, NotFoundError } = await import('../../services/errors.js')
 
 const NOW = new Date('2026-11-27T10:00:00Z')
@@ -87,6 +89,60 @@ describe('createGoal', () => {
         await expect(
             service.createGoal(user.id, { type: 'learning', title: 'x', dueDate: '2027-02-30' }, opts),
         ).rejects.toMatchObject({ code: 'invalid_date' })
+    })
+
+    it('creates initial milestones and todos in the same transaction, still at version 1', async () => {
+        const goal = await service.createGoal(
+            user.id,
+            {
+                type: 'learning',
+                title: 'JLPT N3',
+                milestones: [{ title: 'Grammar book' }, { title: ' Mock exam ', dueDate: '2027-06-01' }],
+                todos: [
+                    { title: 'Chapter 1', milestoneIndex: 0 },
+                    { title: 'Buy mock exam book', milestoneIndex: 1 },
+                    { title: 'Find a study buddy' },
+                ],
+            },
+            { ...opts, source: { sessionId: 's1', runId: 'r1' } },
+        )
+        expect(goal.version).toBe(1)
+
+        const milestones = await milestoneRepo.listByGoal(goal.id, t.db)
+        expect(milestones.map((m) => [m.title, m.dueDate, m.position])).toEqual([
+            ['Grammar book', null, 0],
+            ['Mock exam', '2027-06-01', 1],
+        ])
+        const todos = await todoRepo.listByGoal(goal.id, {}, t.db)
+        expect(todos.map((td) => [td.title, td.milestoneId, td.position])).toEqual([
+            ['Chapter 1', milestones[0]!.id, 0],
+            ['Buy mock exam book', milestones[1]!.id, 1],
+            ['Find a study buddy', null, 2],
+        ])
+
+        const changes = await changesOf(goal.id)
+        // Same occurredAt for all rows, so compare counts rather than order.
+        const counts = changes.reduce<Record<string, number>>((acc, c) => {
+            const key = `${c.entity}:${c.kind}`
+            acc[key] = (acc[key] ?? 0) + 1
+            return acc
+        }, {})
+        expect(counts).toEqual({ 'goal:create': 1, 'milestone:create': 2, 'todo:create': 3 })
+        expect(changes.every((c) => c.sourceSessionId === 's1' && c.sourceRunId === 'r1')).toBe(true)
+    })
+
+    it('rejects a todo pointing at a missing initial milestone and writes nothing', async () => {
+        await expect(
+            service.createGoal(
+                user.id,
+                { type: 'learning', title: 'x', milestones: [{ title: 'm' }], todos: [{ title: 't', milestoneIndex: 1 }] },
+                opts,
+            ),
+        ).rejects.toMatchObject({ code: 'invalid_reference' })
+        await expect(
+            service.createGoal(user.id, { type: 'learning', title: 'x', milestones: [{ title: ' ' }] }, opts),
+        ).rejects.toMatchObject({ code: 'invalid_title' })
+        expect(await goalRepo.listByUser(user.id, {}, t.db)).toEqual([])
     })
 })
 

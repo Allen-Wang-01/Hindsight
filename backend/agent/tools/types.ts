@@ -67,6 +67,8 @@ export type ToolErrorCode =
 export interface ToolError {
     error: {
         code: ToolErrorCode
+        /** Finer cause within the code, e.g. a domain rule such as 'goal_not_active'. */
+        reason?: string
         message: string
     }
 }
@@ -78,8 +80,8 @@ export function isToolError(result: unknown): result is ToolError {
     return typeof result === 'object' && result !== null && 'error' in result
 }
 
-export function toolError(code: ToolErrorCode, message: string): ToolError {
-    return { error: { code, message } }
+export function toolError(code: ToolErrorCode, message: string, reason?: string): ToolError {
+    return { error: reason === undefined ? { code, message } : { code, reason, message } }
 }
 
 // ---- search_records ----
@@ -245,6 +247,11 @@ export interface ToolOutcome {
      * the placeholder keeps, so a conclusion can still cite them.
      */
     recordIds?: RecordId[]
+    /**
+     * The goal this call touched. System-only: feeds message_tool_calls and the
+     * working set. version and rendered are set only when a dossier was read.
+     */
+    goal?: { goalId: string; version?: number; rendered?: string }
 }
 
 export interface ToolContext {

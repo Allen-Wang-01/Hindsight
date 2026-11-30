@@ -1,0 +1,387 @@
+// Goal tool handlers: validate arguments with zod, call the goal services, map errors to ToolErrors.
+import { z } from 'zod'
+import { pg } from '../../db/client.js'
+import type { Blocker, Goal, Milestone, ProgressEvent, Todo } from '../../db/schema/index.js'
+import type { Db } from '../../db/types.js'
+import { toUtcDateString } from '../../domain/dates.js'
+import { now } from '../../lib/clock.js'
+import { getDossier } from '../../services/dossierService.js'
+import { DomainValidationError, NotFoundError } from '../../services/errors.js'
+import type { MutationOptions } from '../../services/goalMutation.js'
+import * as goals from '../../services/goalService.js'
+import * as tracking from '../../services/trackingService.js'
+import { requireDate } from '../../services/validate.js'
+import { createLogger } from '../../utils/logger.js'
+import { renderDossier } from '../dossierRender.js'
+import { toolError } from './types.js'
+import type { ToolContext, ToolHandler, ToolOutcome } from './types.js'
+
+const log = createLogger('goal-tools')
+
+interface Actor {
+    userId: string
+    /** Passed to every service write: source fields plus the database. */
+    opts: MutationOptions & { db: Db }
+}
+
+function describeIssues(error: z.ZodError): string {
+    return error.issues
+        .map((issue) => (issue.path.length > 0 ? `${issue.path.join('.')}: ${issue.message}` : issue.message))
+        .join('; ')
+}
+
+/** Wraps one tool: user check, argument validation, error mapping. */
+function goalTool<S extends z.ZodType>(
+    name: string,
+    schema: S,
+    db: Db,
+    run: (args: z.infer<S>, actor: Actor) => Promise<ToolOutcome>,
+): ToolHandler {
+    return async (rawArgs: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> => {
+        if (!ctx.userId) {
+            return { result: toolError('internal', `${name} has no user to act for`) }
+        }
+
+        const parsed = schema.safeParse(rawArgs)
+        if (!parsed.success) {
+            return { result: toolError('invalid_argument', describeIssues(parsed.error)) }
+        }
+
+        const source = {
+            runId: ctx.runId,
+            ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
+        }
+        try {
+            return await run(parsed.data, { userId: ctx.userId, opts: { source, db } })
+        } catch (err) {
+            if (err instanceof NotFoundError) {
+                return { result: toolError('not_found', err.message) }
+            }
+            if (err instanceof DomainValidationError) {
+                return { result: toolError('invalid_argument', err.message, err.code) }
+            }
+            log.error('goal_tool_failed', {
+                tool: name,
+                error: err instanceof Error ? err.message : String(err),
+            })
+            return { result: toolError('internal', `${name} failed while running`) }
+        }
+    }
+}
+
+// ---------- result views (what the model sees) ----------
+
+function goalView(g: Goal) {
+    return {
+        goal_id: g.id,
+        type: g.type,
+        title: g.title,
+        description: g.description,
+        motivation: g.motivation,
+        success_criteria: g.successCriteria,
+        baseline: g.baseline,
+        due_date: g.dueDate,
+        lifecycle: g.lifecycle,
+    }
+}
+
+function milestoneView(m: Milestone) {
+    return { milestone_id: m.id, title: m.title, due_date: m.dueDate, status: m.status }
+}
+
+function todoView(td: Todo) {
+    return { todo_id: td.id, title: td.title, due_date: td.dueDate, milestone_id: td.milestoneId, status: td.status }
+}
+
+function blockerView(b: Blocker) {
+    return {
+        blocker_id: b.id,
+        title: b.title,
+        description: b.description,
+        status: b.status,
+        occurrence_count: b.occurrenceCount,
+    }
+}
+
+function progressView(e: ProgressEvent) {
+    return { event_id: e.id, summary: e.summary, occurred_at: e.occurredAt.toISOString() }
+}
+
+// ---------- argument helpers ----------
+
+const id = z.string().min(1)
+const optionalText = z.string().nullable().optional()
+const optionalDate = z.string().nullable().optional()
+
+/** Only the keys the model actually passed, renamed to the service's field names. */
+function pick<T extends Record<string, unknown>>(args: T, names: Record<string, string>): Record<string, unknown> {
+    const out: Record<string, unknown> = {}
+    for (const [from, to] of Object.entries(names)) {
+        if (args[from] !== undefined) out[to] = args[from]
+    }
+    return out
+}
+
+const GOAL_FIELDS = {
+    title: 'title',
+    description: 'description',
+    motivation: 'motivation',
+    success_criteria: 'successCriteria',
+    baseline: 'baseline',
+    due_date: 'dueDate',
+}
+
+/** A bare date means midday UTC that day; today's is capped at the current time. Future dates pass through to be rejected. */
+function parseOccurredAt(value: string): Date {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        requireDate(value)
+        const midday = new Date(`${value}T12:00:00Z`)
+        const current = now()
+        return value === toUtcDateString(current) && midday > current ? current : midday
+    }
+    const parsed = Date.parse(value)
+    if (Number.isNaN(parsed)) throw new DomainValidationError('invalid_date', `Invalid timestamp: ${value}`)
+    return new Date(parsed)
+}
+
+async function readDossier(userId: string, goalId: string, db: Db): Promise<ToolOutcome> {
+    const dossier = await getDossier(userId, goalId, db)
+    const rendered = renderDossier(dossier)
+    return {
+        result: { goal_id: goalId, version: dossier.version, dossier: rendered },
+        goal: { goalId, version: dossier.version, rendered },
+    }
+}
+
+/** Write results carry the goal id so the conversation service knows what changed. */
+function written(goalId: string, result: Record<string, unknown>): ToolOutcome {
+    return { result: { goal_id: goalId, ...result }, goal: { goalId } }
+}
+
+// ---------- handlers ----------
+
+export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
+    return {
+        get_goal_dossier: goalTool('get_goal_dossier', z.object({ goal_id: id }), db, (a, { userId }) =>
+            readDossier(userId, a.goal_id, db),
+        ),
+
+        create_goal: goalTool(
+            'create_goal',
+            z.object({
+                type: z.string(),
+                title: z.string(),
+                description: optionalText,
+                motivation: optionalText,
+                success_criteria: optionalText,
+                baseline: optionalText,
+                due_date: optionalDate,
+                milestones: z.array(z.object({ title: z.string(), due_date: optionalDate })).optional(),
+                todos: z
+                    .array(
+                        z.object({
+                            title: z.string(),
+                            due_date: optionalDate,
+                            milestone_index: z.number().int().nullable().optional(),
+                        }),
+                    )
+                    .optional(),
+            }),
+            db,
+            async (a, { userId, opts }) => {
+                const goal = await goals.createGoal(
+                    userId,
+                    {
+                        type: a.type,
+                        title: a.title,
+                        ...pick(a, GOAL_FIELDS),
+                        milestones: (a.milestones ?? []).map((m) => ({ title: m.title, dueDate: m.due_date ?? null })),
+                        todos: (a.todos ?? []).map((td) => ({
+                            title: td.title,
+                            dueDate: td.due_date ?? null,
+                            milestoneIndex: td.milestone_index ?? null,
+                        })),
+                    },
+                    opts,
+                )
+                // The dossier gives the model every new id in one consistent format.
+                return readDossier(userId, goal.id, db)
+            },
+        ),
+
+        update_goal: goalTool(
+            'update_goal',
+            z.object({
+                goal_id: id,
+                title: z.string().optional(),
+                description: optionalText,
+                motivation: optionalText,
+                success_criteria: optionalText,
+                baseline: optionalText,
+                due_date: optionalDate,
+            }),
+            db,
+            async (a, { userId, opts }) => {
+                const fields = pick(a, GOAL_FIELDS)
+                if (Object.keys(fields).length === 0) {
+                    return { result: toolError('invalid_argument', 'pass at least one field to change') }
+                }
+                const goal = await goals.updateGoal(userId, a.goal_id, fields, opts)
+                return written(goal.id, { goal: goalView(goal) })
+            },
+        ),
+
+        set_goal_lifecycle: goalTool(
+            'set_goal_lifecycle',
+            z.object({ goal_id: id, action: z.enum(['complete', 'archive', 'reopen']) }),
+            db,
+            async (a, { userId, opts }) => {
+                const action = { complete: goals.completeGoal, archive: goals.archiveGoal, reopen: goals.reopenGoal }
+                const goal = await action[a.action](userId, a.goal_id, opts)
+                return written(goal.id, { goal: goalView(goal) })
+            },
+        ),
+
+        add_milestone: goalTool(
+            'add_milestone',
+            z.object({ goal_id: id, title: z.string(), due_date: optionalDate }),
+            db,
+            async (a, { userId, opts }) => {
+                const milestone = await goals.addMilestone(
+                    userId,
+                    a.goal_id,
+                    { title: a.title, dueDate: a.due_date ?? null },
+                    opts,
+                )
+                return written(a.goal_id, { milestone: milestoneView(milestone) })
+            },
+        ),
+
+        update_milestone: goalTool(
+            'update_milestone',
+            z.object({ goal_id: id, milestone_id: id, title: z.string().optional(), due_date: optionalDate }),
+            db,
+            async (a, { userId, opts }) => {
+                const fields = pick(a, { title: 'title', due_date: 'dueDate' })
+                if (Object.keys(fields).length === 0) {
+                    return { result: toolError('invalid_argument', 'pass at least one field to change') }
+                }
+                const milestone = await goals.updateMilestone(userId, a.goal_id, a.milestone_id, fields, opts)
+                return written(a.goal_id, { milestone: milestoneView(milestone) })
+            },
+        ),
+
+        complete_milestone: goalTool(
+            'complete_milestone',
+            z.object({ goal_id: id, milestone_id: id }),
+            db,
+            async (a, { userId, opts }) => {
+                const milestone = await goals.completeMilestone(userId, a.goal_id, a.milestone_id, opts)
+                return written(a.goal_id, { milestone: milestoneView(milestone) })
+            },
+        ),
+
+        add_todo: goalTool(
+            'add_todo',
+            z.object({ goal_id: id, title: z.string(), due_date: optionalDate, milestone_id: id.nullable().optional() }),
+            db,
+            async (a, { userId, opts }) => {
+                const todo = await goals.addTodo(
+                    userId,
+                    a.goal_id,
+                    { title: a.title, dueDate: a.due_date ?? null, milestoneId: a.milestone_id ?? null },
+                    opts,
+                )
+                return written(a.goal_id, { todo: todoView(todo) })
+            },
+        ),
+
+        update_todo: goalTool(
+            'update_todo',
+            z.object({
+                goal_id: id,
+                todo_id: id,
+                title: z.string().optional(),
+                due_date: optionalDate,
+                milestone_id: id.nullable().optional(),
+            }),
+            db,
+            async (a, { userId, opts }) => {
+                const fields = pick(a, { title: 'title', due_date: 'dueDate', milestone_id: 'milestoneId' })
+                if (Object.keys(fields).length === 0) {
+                    return { result: toolError('invalid_argument', 'pass at least one field to change') }
+                }
+                const todo = await goals.updateTodo(userId, a.goal_id, a.todo_id, fields, opts)
+                return written(a.goal_id, { todo: todoView(todo) })
+            },
+        ),
+
+        set_todo_status: goalTool(
+            'set_todo_status',
+            z.object({ goal_id: id, todo_id: id, status: z.enum(['done', 'open', 'dropped']) }),
+            db,
+            async (a, { userId, opts }) => {
+                const action = { done: tracking.completeTodo, open: tracking.reopenTodo, dropped: goals.dropTodo }
+                const todo = await action[a.status](userId, a.goal_id, a.todo_id, opts)
+                return written(a.goal_id, { todo: todoView(todo) })
+            },
+        ),
+
+        record_progress: goalTool(
+            'record_progress',
+            z.object({ goal_id: id, summary: z.string(), occurred_at: z.string().optional() }),
+            db,
+            async (a, { userId, opts }) => {
+                const event = await tracking.recordProgress(
+                    userId,
+                    a.goal_id,
+                    {
+                        summary: a.summary,
+                        ...(a.occurred_at !== undefined ? { occurredAt: parseOccurredAt(a.occurred_at) } : {}),
+                    },
+                    opts,
+                )
+                return written(a.goal_id, { progress: progressView(event) })
+            },
+        ),
+
+        report_blocker: goalTool(
+            'report_blocker',
+            z.object({
+                goal_id: id,
+                blocker_id: id.optional(),
+                title: z.string().optional(),
+                description: z.string().optional(),
+            }),
+            db,
+            async (a, { userId, opts }) => {
+                if ((a.blocker_id === undefined) === (a.title === undefined)) {
+                    return {
+                        result: toolError(
+                            'invalid_argument',
+                            'pass blocker_id to count an existing blocker, or title for a new one, not both',
+                        ),
+                    }
+                }
+                const input =
+                    a.blocker_id !== undefined
+                        ? { blockerId: a.blocker_id }
+                        : { title: a.title!, description: a.description ?? null }
+                const blocker = await tracking.reportBlocker(userId, a.goal_id, input, opts)
+                return written(a.goal_id, { blocker: blockerView(blocker) })
+            },
+        ),
+
+        resolve_blocker: goalTool(
+            'resolve_blocker',
+            z.object({ goal_id: id, blocker_id: id }),
+            db,
+            async (a, { userId, opts }) => {
+                const blocker = await tracking.resolveBlocker(userId, a.goal_id, a.blocker_id, opts)
+                return written(a.goal_id, { blocker: blockerView(blocker) })
+            },
+        ),
+    }
+}
+
+export const GOAL_HANDLERS: Record<string, ToolHandler> = createGoalHandlers()
