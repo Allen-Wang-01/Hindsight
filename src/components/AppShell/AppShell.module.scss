@@ -58,7 +58,7 @@ $breakpoint: 768px;
     box-sizing: border-box;
     padding: 16px 12px 12px;
     gap: 12px;
-    background: t.$color-surface;
+    background: t.$color-canvas;
     border-right: 1px solid t.$color-border;
     min-height: 0;
 }
@@ -140,7 +140,7 @@ $breakpoint: 768px;
     padding: 8px 10px;
     border: 1px solid t.$color-border;
     border-radius: t.$radius-sm;
-    background: t.$color-canvas;
+    background: t.$color-surface;
     color: t.$color-ink;
     font: inherit;
     font-size: 16px; // 16px keeps iOS Safari from zooming on focus.
@@ -235,8 +235,12 @@ $breakpoint: 768px;
         gap: 8px;
         flex: 0 0 $topbar-height;
         padding: 0 8px;
-        background: t.$color-surface;
+        background: t.$color-surface-sunk;
         border-bottom: 1px solid t.$color-border;
+
+        .iconButton:hover {
+            background: t.$color-border;
+        }
     }
 
     .backdrop {
