@@ -119,7 +119,7 @@ function terminal(events: AgentSseEvent[]) {
     return events.find((e) => e.type === 'done' || e.type === 'failed')
 }
 
-function useScript(turns: ScriptedTurn[]) {
+function setScript(turns: ScriptedTurn[]) {
     script = createFakeAgentClient(turns)
 }
 
@@ -134,7 +134,7 @@ const CREATE_GOAL = {
 
 describe('POST /messages and the stream', () => {
     it('starts a session, streams the run, and saves the reply', async () => {
-        useScript([{ text: 'Creating it.', calls: [CREATE_GOAL] }, { text: 'Your goal is set up.' }])
+        setScript([{ text: 'Creating it.', calls: [CREATE_GOAL] }, { text: 'Your goal is set up.' }])
 
         const res = await post({ text: 'I want to pass JLPT N3' })
         expect(res.status).toBe(202)
@@ -163,11 +163,11 @@ describe('POST /messages and the stream', () => {
     })
 
     it('continues an existing session', async () => {
-        useScript([{ text: 'Hello.' }])
+        setScript([{ text: 'Hello.' }])
         const first = await post({ text: 'hi' })
         await streamEvents(first.body.runId)
 
-        useScript([{ text: 'Still here.' }])
+        setScript([{ text: 'Still here.' }])
         const second = await post({ sessionId: first.body.sessionId, text: 'again' })
         expect(second.status).toBe(202)
         expect(second.body.sessionId).toBe(first.body.sessionId)
@@ -179,7 +179,7 @@ describe('POST /messages and the stream', () => {
     })
 
     it('reports a failed run on the stream and keeps the error reply', async () => {
-        useScript([{ failToOpen: new Error('provider down') }])
+        setScript([{ failToOpen: new Error('provider down') }])
         const res = await post({ text: 'hi' })
         const events = await streamEvents(res.body.runId)
         expect(terminal(events)).toEqual({ type: 'failed', message: 'provider down' })
@@ -207,7 +207,7 @@ describe('POST /messages and the stream', () => {
     })
 
     it('returns 409 while another run holds the session', async () => {
-        useScript([{ text: 'Hello.' }])
+        setScript([{ text: 'Hello.' }])
         const first = await post({ text: 'hi' })
         await streamEvents(first.body.runId)
         await sessionRepo.tryAcquireRun(first.body.sessionId, 'other-run', t.db)
@@ -217,7 +217,7 @@ describe('POST /messages and the stream', () => {
     })
 
     it("returns 404 for another user's session", async () => {
-        useScript([{ text: 'Hello.' }])
+        setScript([{ text: 'Hello.' }])
         const first = await post({ text: 'hi' })
         await streamEvents(first.body.runId)
 
@@ -252,7 +252,7 @@ describe('POST /messages and the stream', () => {
 describe('titles', () => {
     it('titles a new session from its first message and streams the title before the stream ends', async () => {
         titleAnswer = 'JLPT N3 plan'
-        useScript([{ text: 'Sure.' }])
+        setScript([{ text: 'Sure.' }])
         const res = await post({ text: 'I want to pass JLPT N3' })
         const events = await streamEvents(res.body.runId)
 
@@ -265,7 +265,7 @@ describe('titles', () => {
     })
 
     it('waits for the reply when the first message is too short', async () => {
-        useScript([{ text: 'Hello! What are you working on?' }])
+        setScript([{ text: 'Hello! What are you working on?' }])
         const res = await post({ text: 'hi' })
         const events = await streamEvents(res.body.runId)
 
@@ -277,26 +277,26 @@ describe('titles', () => {
 
     it('falls back to the truncated message when the title call fails', async () => {
         titleAnswer = new Error('down')
-        useScript([{ text: 'Sure.' }])
+        setScript([{ text: 'Sure.' }])
         const res = await post({ text: 'Plan my study week' })
         const events = await streamEvents(res.body.runId)
         expect(events).toContainEqual(expect.objectContaining({ type: 'session_title', title: 'Plan my study week' }))
     })
 
     it('still titles a session whose run failed', async () => {
-        useScript([{ failToOpen: new Error('provider down') }])
+        setScript([{ failToOpen: new Error('provider down') }])
         const res = await post({ text: 'Plan my study week' })
         const events = await streamEvents(res.body.runId)
         expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['failed', 'session_title']))
     })
 
     it('does not title a continued session', async () => {
-        useScript([{ text: 'Hello.' }])
+        setScript([{ text: 'Hello.' }])
         const first = await post({ text: 'Plan my study week' })
         await streamEvents(first.body.runId)
         titleCreate.mockClear()
 
-        useScript([{ text: 'Again.' }])
+        setScript([{ text: 'Again.' }])
         const second = await post({ sessionId: first.body.sessionId, text: 'one more thing' })
         const events = await streamEvents(second.body.runId)
         expect(events.some((e) => e.type === 'session_title')).toBe(false)
@@ -309,7 +309,7 @@ describe('titles', () => {
             ['Build the landing page', 'Website launch'],
         ] as const) {
             titleAnswer = title
-            useScript([{ text: 'Ok.' }])
+            setScript([{ text: 'Ok.' }])
             const res = await post({ text })
             await streamEvents(res.body.runId)
         }
@@ -346,7 +346,7 @@ describe('fault injection', () => {
 
     it('fails the targeted tool call when on', async () => {
         vi.stubEnv('AGENT_FAULT_INJECTION', 'on')
-        useScript([{ text: 'Creating.', calls: [CREATE_GOAL] }, { text: 'That failed.' }])
+        setScript([{ text: 'Creating.', calls: [CREATE_GOAL] }, { text: 'That failed.' }])
         const res = await post({ text: 'hi', faults: ['tool-error:create_goal'] })
         expect(res.status).toBe(202)
         const events = await streamEvents(res.body.runId)
@@ -372,7 +372,7 @@ describe('cancelling', () => {
         gate = new Promise<void>((resolve) => {
             release = resolve
         })
-        useScript([{ text: 'Never mind.' }])
+        setScript([{ text: 'Never mind.' }])
 
         const res = await post({ text: 'hi' })
         const cancel = await request(app)

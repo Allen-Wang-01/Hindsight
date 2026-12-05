@@ -1,0 +1,208 @@
+// Response shapes of the backend JSON API. Dates arrive as ISO strings; calendar dates as 'YYYY-MM-DD'.
+
+// ---------- conversations ----------
+
+export interface ConversationSummary {
+    id: string
+    title: string | null
+    lastMessageAt: string | null
+    createdAt: string
+}
+
+export interface MessageToolCall {
+    turn: number
+    seq: number
+    name: string
+    arguments: unknown
+    ok: boolean
+    errorCode: string | null
+    goalId: string | null
+}
+
+export interface ConversationMessage {
+    id: string
+    role: 'user' | 'assistant'
+    content: string
+    runId: string | null
+    turns: { turn: number; text: string }[] | null
+    stopReason: string | null
+    occurredAt: string
+    toolCalls: MessageToolCall[]
+}
+
+export interface ConversationDetail {
+    session: ConversationSummary & { activeRunId: string | null }
+    messages: ConversationMessage[]
+}
+
+export interface SendMessageRequest {
+    sessionId?: string
+    text: string
+    preloadGoalIds?: string[]
+    faults?: string[]
+}
+
+export interface SendMessageResponse {
+    sessionId: string
+    runId: string
+    streamUrl: string
+}
+
+export interface ConversationConfig {
+    model: string
+    faultInjectionEnabled: boolean
+    toolNames: string[]
+}
+
+// ---------- goals ----------
+
+export type GoalType = 'learning' | 'project'
+export type GoalLifecycle = 'active' | 'completed' | 'archived'
+export type GoalStatus = 'achieved' | 'archived' | 'off_track' | 'stalled' | 'in_progress'
+
+export interface Goal {
+    id: string
+    type: GoalType
+    title: string
+    description: string | null
+    motivation: string | null
+    successCriteria: string | null
+    baseline: string | null
+    dueDate: string | null
+    lifecycle: GoalLifecycle
+    version: number
+    completedAt: string | null
+    archivedAt: string | null
+    createdAt: string
+    updatedAt: string
+}
+
+export interface Milestone {
+    id: string
+    goalId: string
+    title: string
+    dueDate: string | null
+    position: number
+    status: 'pending' | 'done'
+    completedAt: string | null
+}
+
+export interface Todo {
+    id: string
+    goalId: string
+    milestoneId: string | null
+    title: string
+    dueDate: string | null
+    position: number
+    status: 'open' | 'done' | 'dropped'
+    completedAt: string | null
+}
+
+export interface Blocker {
+    id: string
+    goalId: string
+    title: string
+    description: string | null
+    status: 'open' | 'resolved'
+    occurrenceCount: number
+    firstSeenAt: string
+    lastSeenAt: string
+    resolvedAt: string | null
+    sourceSessionId: string | null
+}
+
+export interface ProgressEvent {
+    id: string
+    goalId: string
+    kind: 'progress' | 'todo_done' | 'milestone_done'
+    summary: string
+    details: Record<string, unknown>
+    todoId: string | null
+    milestoneId: string | null
+    occurredAt: string
+    sourceSessionId: string | null
+    sourceRunId: string | null
+}
+
+export interface MemoryChange {
+    id: string
+    goalId: string
+    entity: 'goal' | 'milestone' | 'todo' | 'blocker'
+    entityId: string
+    kind: 'create' | 'update' | 'correction' | 'archive'
+    field: string | null
+    oldValue: unknown
+    newValue: unknown
+    occurredAt: string
+    sourceSessionId: string | null
+    sourceRunId: string | null
+}
+
+export type StatusReason =
+    | { code: 'goal_overdue'; dueDate: string; daysOverdue: number }
+    | { code: 'milestone_overdue'; milestoneId: string; title: string; dueDate: string; daysOverdue: number }
+    | { code: 'idle'; idleDays: number; threshold: number; since: 'progress' | 'created' }
+
+export interface StatusResult {
+    status: GoalStatus
+    reasons: StatusReason[]
+}
+
+export interface MilestoneProgress {
+    done: number
+    total: number
+}
+
+export type NextStep = { kind: 'todo'; todo: Todo } | { kind: 'milestone'; milestone: Milestone } | null
+
+export interface GoalCard {
+    goal: Goal
+    status: StatusResult
+    milestoneProgress: MilestoneProgress
+    nextStep: NextStep
+    lastProgressAt: string | null
+    openBlockerCount: number
+}
+
+export interface GoalDetail {
+    goal: Goal
+    version: number
+    status: StatusResult
+    milestones: Milestone[]
+    milestoneProgress: MilestoneProgress
+    openTodos: Todo[]
+    doneTodos: Todo[]
+    openBlockers: Blocker[]
+    recentProgress: ProgressEvent[]
+    nextStep: NextStep
+}
+
+export type ActivityItem =
+    | { type: 'progress'; occurredAt: string; id: string; event: ProgressEvent }
+    | { type: 'change'; occurredAt: string; id: string; change: MemoryChange }
+
+export interface ActivityPage {
+    items: ActivityItem[]
+    nextCursor: string | null
+}
+
+// ---------- tracking ----------
+
+export interface GoalRef {
+    id: string
+    title: string
+}
+
+export interface WeekOverview {
+    weekStart: string
+    weekEnd: string
+    today: string
+    todos: { todo: Todo; goal: GoalRef }[]
+    upcomingMilestones: { milestone: Milestone; goal: GoalRef; daysUntilDue: number }[]
+    goals: {
+        goal: GoalRef & { type: GoalType }
+        status: StatusResult
+        milestoneProgress: MilestoneProgress
+        progressThisWeek: number
+    }[]
+}

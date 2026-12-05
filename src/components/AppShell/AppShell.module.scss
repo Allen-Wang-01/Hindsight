@@ -1,0 +1,279 @@
+@use '../../styles/token' as t;
+
+$sidebar-width: 260px;
+$topbar-height: 52px;
+$breakpoint: 768px;
+
+.shell {
+    display: flex;
+    height: 100vh;
+    height: 100dvh;
+    font-family: t.$font-body;
+    color: t.$color-ink;
+    background: t.$color-canvas;
+}
+
+.brand {
+    font-family: t.$font-display;
+    font-size: 20px;
+    color: t.$color-ink;
+}
+
+.iconButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: none;
+    border-radius: t.$radius-sm;
+    background: transparent;
+    color: t.$color-ink-soft;
+    cursor: pointer;
+
+    &:hover {
+        background: t.$color-surface-sunk;
+        color: t.$color-ink;
+    }
+}
+
+// ---- Top bar: narrow screens only ----
+
+.topbar {
+    display: none;
+}
+
+.backdrop {
+    display: none;
+}
+
+// ---- Sidebar ----
+
+.sidebar {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 $sidebar-width;
+    width: $sidebar-width;
+    box-sizing: border-box;
+    padding: 16px 12px 12px;
+    gap: 12px;
+    background: t.$color-surface;
+    border-right: 1px solid t.$color-border;
+    min-height: 0;
+}
+
+.sidebarHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px;
+    min-height: 36px;
+}
+
+.closeButton {
+    display: none;
+}
+
+.newChat {
+    padding: 10px 14px;
+    border: 1px solid t.$color-accent;
+    border-radius: t.$radius-sm;
+    background: t.$color-accent;
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: background 200ms t.$ease-soft;
+
+    &:hover {
+        background: t.$color-accent-deep;
+        border-color: t.$color-accent-deep;
+    }
+}
+
+.nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.navItem,
+.historyItem {
+    display: block;
+    padding: 8px 10px;
+    border-radius: t.$radius-sm;
+    color: t.$color-ink-soft;
+    font-size: 14px;
+    text-decoration: none;
+    transition: background 150ms t.$ease-soft;
+
+    &:hover {
+        background: t.$color-surface-sunk;
+        color: t.$color-ink;
+    }
+
+    &.active {
+        background: t.$color-accent-soft;
+        color: t.$color-ink;
+        font-weight: 500;
+    }
+}
+
+// ---- Conversation history ----
+
+.history {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    gap: 8px;
+    border-top: 1px solid t.$color-border;
+    padding-top: 12px;
+}
+
+.search {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-sm;
+    background: t.$color-canvas;
+    color: t.$color-ink;
+    font: inherit;
+    font-size: 16px; // 16px keeps iOS Safari from zooming on focus.
+
+    &:focus {
+        outline: none;
+        border-color: t.$color-border-strong;
+        box-shadow: 0 0 0 3px t.$color-accent-glow;
+    }
+}
+
+.historyScroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.historyGroup + .historyGroup {
+    margin-top: 12px;
+}
+
+.historyLabel {
+    margin: 0 0 4px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: t.$color-ink-mute;
+}
+
+.historyItems {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.historyItem {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.historyNote {
+    margin: 4px 10px;
+    font-size: 13px;
+    color: t.$color-ink-mute;
+}
+
+.sidebarFooter {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-top: 1px solid t.$color-border;
+    padding-top: 8px;
+}
+
+.footerLink {
+    padding: 8px 10px;
+    border: none;
+    border-radius: t.$radius-sm;
+    background: transparent;
+    color: t.$color-ink-soft;
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+
+    &:hover {
+        background: t.$color-surface-sunk;
+        color: t.$color-ink;
+    }
+}
+
+// ---- Content ----
+
+.content {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+}
+
+// ---- Narrow screens: top bar plus drawer ----
+
+@media (max-width: $breakpoint) {
+    .shell {
+        flex-direction: column;
+    }
+
+    .topbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 0 0 $topbar-height;
+        padding: 0 8px;
+        background: t.$color-surface;
+        border-bottom: 1px solid t.$color-border;
+    }
+
+    .backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        background: rgba(46, 31, 20, 0.35);
+    }
+
+    .sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 30;
+        width: min(#{$sidebar-width + 40px}, 85vw);
+        box-shadow: t.$shadow-lg;
+        transform: translateX(-100%);
+        // Hidden after the slide-out so the closed drawer takes no focus.
+        visibility: hidden;
+        transition: transform 250ms t.$ease-soft, visibility 0s linear 250ms;
+        padding-bottom: max(12px, env(safe-area-inset-bottom));
+
+        &.open {
+            transform: translateX(0);
+            visibility: visible;
+            transition: transform 250ms t.$ease-soft;
+        }
+    }
+
+    .closeButton {
+        display: inline-flex;
+    }
+
+    .content {
+        flex: 1;
+        min-height: 0;
+    }
+}

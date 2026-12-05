@@ -11,6 +11,11 @@ import styles from '../styles/Main.module.scss'
 import LandingPage from '../pages/Landing/LandingPage'
 import HomePage from '../pages/Home/HomePage'
 import AgentDemoPage from '../pages/AgentDemo/AgentDemoPage'
+import ChatPage from '../pages/Chat/ChatPage'
+import GoalsPage from '../pages/Goals/GoalsPage'
+import GoalDetailPage from '../pages/Goals/GoalDetailPage'
+import TrackingPage from '../pages/Tracking/TrackingPage'
+import AppShell from './AppShell/AppShell'
 
 
 
@@ -60,13 +65,18 @@ const AppContent = () => {
                     <Route path="/register" element={<Register />} />
                     <Route path="/" element={<LandingPage />} />
                     <Route
-                        path="/home"
                         element={
                             <ProtectedRoute>
-                                <HomePage />
+                                <AppShell />
                             </ProtectedRoute>
                         }
-                    />
+                    >
+                        <Route path="/home" element={<HomePage />} />
+                        <Route path="/c/:sessionId" element={<ChatPage />} />
+                        <Route path="/goals" element={<GoalsPage />} />
+                        <Route path="/goals/:goalId" element={<GoalDetailPage />} />
+                        <Route path="/tracking" element={<TrackingPage />} />
+                    </Route>
                     <Route
                         path="/agent"
                         element={

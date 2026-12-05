@@ -1,39 +1,11 @@
-import { Link, useNavigate } from 'react-router-dom'
-import api from '../../api/axios'
-import { handleAuthExpired } from '../../utils/handleAuthExpired'
-import styles from './HomePage.module.scss'
+import styles from '../../styles/Page.module.scss'
 
-// Placeholder home page until the new home is built.
-const HomePage = () => {
-    const navigate = useNavigate()
-
-    const handleLogout = async () => {
-        try {
-            await api.post('/auth/logout', {}, {
-                headers: { 'X-Skip-Retry': 'true' }
-            })
-        } catch (err) {
-            console.error('Logout failed:', err)
-        } finally {
-            handleAuthExpired()
-            navigate('/login', { replace: true })
-        }
-    }
-
-    return (
-        <main className={styles.page}>
-            <div className={styles.card}>
-                <h1 className={styles.title}>The new home page is on its way</h1>
-                <p className={styles.text}>In the meantime, you can try the agent demo.</p>
-                <div className={styles.actions}>
-                    <Link to="/agent" className={styles.primary}>Open agent demo</Link>
-                    <button type="button" className={styles.secondary} onClick={handleLogout}>
-                        Log out
-                    </button>
-                </div>
-            </div>
-        </main>
-    )
-}
+// Placeholder until the home page (new chat input and feed) is built.
+const HomePage = () => (
+    <section className={styles.page}>
+        <h1 className={styles.title}>What do you want to move forward today?</h1>
+        <p className={styles.subtitle}>The new chat box and your feed are coming next.</p>
+    </section>
+)
 
 export default HomePage
