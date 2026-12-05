@@ -30,6 +30,11 @@ import {
 } from '../services/conversationService.js'
 import type { PreparedMessage } from '../services/conversationService.js'
 import { ConversationRunError, DomainValidationError, NotFoundError, SessionBusyError } from '../services/errors.js'
+import { generateTitle, needsReply } from '../services/sessionTitleService.js'
+import type { TitleClient } from '../services/sessionTitleService.js'
+import { createLogger } from '../utils/logger.js'
+
+const titleLog = createLogger('session-title')
 
 /** Written to every trace row of runs started here. */
 const RUN_ORIGIN = 'web'
@@ -43,7 +48,8 @@ export interface ConversationControllerDeps {
     db?: Db
     client?: AgentClient
     logger?: AgentLogger
-    /** Write runs to llm_traces. Defaults to true. */
+    titleClient?: TitleClient
+    /** Write runs and titles to llm_traces. Defaults to true. */
     trace?: boolean
 }
 
@@ -102,8 +108,32 @@ function parseLimit(raw: unknown): number {
 }
 
 export function createConversationController(deps: ConversationControllerDeps = {}): ConversationController {
+    /** Generates, saves and emits the title. Never rejects. */
+    const titleSession = async (prepared: PreparedMessage, ctx: RunContext, reply?: string) => {
+        const sessionId = prepared.session.id
+        try {
+            const title = await generateTitle({
+                userId: prepared.userId,
+                sessionId,
+                firstMessage: prepared.message,
+                ...(reply ? { reply } : {}),
+                ...(deps.titleClient ? { client: deps.titleClient } : {}),
+                ...(deps.trace === false ? { trace: false } : {}),
+            })
+            if (await sessionRepo.setTitle(sessionId, title, deps.db)) {
+                ctx.emit({ type: 'session_title', sessionId, title })
+            }
+        } catch (err) {
+            titleLog.error('title_save_failed', { sessionId, error: err instanceof Error ? err.message : String(err) })
+        }
+    }
+
     const executeRun = async (prepared: PreparedMessage, faults: FaultPlan | null, ctx: RunContext) => {
         ctx.emit(runStartedEvent(prepared.runId, prepared.session.id, DEFAULT_MODEL, prepared.session.id))
+        // A new session's title runs alongside the reply, unless the first message is too short to go on.
+        const titleNow = prepared.isNewSession && !needsReply(prepared.message)
+        const pendingTitle = titleNow ? titleSession(prepared, ctx) : null
+        let reply: string | undefined
         try {
             const { result } = await runPreparedMessage(prepared, {
                 hooks: createSseHooks(ctx.emit),
@@ -115,10 +145,14 @@ export function createConversationController(deps: ConversationControllerDeps = 
                 ...(deps.logger ? { logger: deps.logger } : {}),
                 ...(deps.trace === false ? { trace: false } : {}),
             })
+            reply = result.finalText || undefined
             ctx.emit(doneEvent(result))
         } catch (err) {
             ctx.emit(failedEvent(err instanceof ConversationRunError ? err.cause : err))
         }
+        // The stream stays open until the title is out.
+        if (pendingTitle) await pendingTitle
+        else if (prepared.isNewSession) await titleSession(prepared, ctx, reply)
     }
 
     return {
@@ -131,14 +165,19 @@ export function createConversationController(deps: ConversationControllerDeps = 
             })
         },
 
-        /** GET /api/conversations?limit= */
+        /** GET /api/conversations?q=&limit= */
         async listSessions(req, res) {
             const userId = userIdOf(req)
             if (!userId) {
                 res.status(401).json({ error: 'Not authenticated' })
                 return
             }
-            const rows = await sessionRepo.listByUser(userId, { limit: parseLimit(req.query['limit']) }, deps.db)
+            const q = req.query['q']
+            const rows = await sessionRepo.listByUser(
+                userId,
+                { limit: parseLimit(req.query['limit']), ...(typeof q === 'string' ? { query: q } : {}) },
+                deps.db,
+            )
             res.json({
                 sessions: rows.map((s) => ({
                     id: s.id,

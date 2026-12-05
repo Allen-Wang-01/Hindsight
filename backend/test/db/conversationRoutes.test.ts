@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { SILENT_LOGGER, type AgentClient } from '../../agent/loop.js'
 import type { AgentSseEvent } from '../../agent/sseEvents.js'
 import { sessions, type User } from '../../db/schema/index.js'
+import type { TitleClient } from '../../services/sessionTitleService.js'
 import { createFakeAgentClient, type ScriptedTurn } from '../helpers/fakeAgentClient.js'
 import { createTestDb, insertTestUser, type TestDb } from '../helpers/testDb.js'
 
@@ -41,12 +42,23 @@ const client: AgentClient = {
     },
 }
 
+/** Title calls answer with `titleAnswer`, or throw it when it is an Error. */
+let titleAnswer: string | Error = 'A title'
+const titleCreate = vi.fn<TitleClient['responses']['create']>(async () => {
+    if (titleAnswer instanceof Error) throw titleAnswer
+    return { output_text: titleAnswer }
+})
+const titleClient: TitleClient = { responses: { create: titleCreate } }
+
 beforeAll(async () => {
     t = await createTestDb()
     app = express()
     app.use(cookieParser())
     app.use(express.json())
-    app.use('/api/conversations', createConversationRouter({ db: t.db, client, logger: SILENT_LOGGER, trace: false }))
+    app.use(
+        '/api/conversations',
+        createConversationRouter({ db: t.db, client, titleClient, logger: SILENT_LOGGER, trace: false }),
+    )
 })
 
 afterAll(async () => {
@@ -57,6 +69,8 @@ beforeEach(async () => {
     await t.truncateAll()
     registry.resetRegistry()
     gate = null
+    titleAnswer = 'A title'
+    titleCreate.mockClear()
     user = await insertTestUser(t.db)
     other = await insertTestUser(t.db)
 })
@@ -100,6 +114,11 @@ async function streamEvents(runId: string, as: User = user): Promise<AgentSseEve
         .map((chunk) => JSON.parse(chunk.slice('data: '.length)) as AgentSseEvent)
 }
 
+/** The run's done or failed event. */
+function terminal(events: AgentSseEvent[]) {
+    return events.find((e) => e.type === 'done' || e.type === 'failed')
+}
+
 function useScript(turns: ScriptedTurn[]) {
     script = createFakeAgentClient(turns)
 }
@@ -124,7 +143,7 @@ describe('POST /messages and the stream', () => {
 
         const events = await streamEvents(runId)
         expect(events[0]).toMatchObject({ type: 'run_started', runId, sessionId })
-        expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'model_done' })
+        expect(terminal(events)).toMatchObject({ type: 'done', stopReason: 'model_done' })
         expect(events.some((e) => e.type === 'tool_end' && e.call.name === 'create_goal')).toBe(true)
 
         const session = await get(`/${sessionId}`)
@@ -163,7 +182,7 @@ describe('POST /messages and the stream', () => {
         useScript([{ failToOpen: new Error('provider down') }])
         const res = await post({ text: 'hi' })
         const events = await streamEvents(res.body.runId)
-        expect(events.at(-1)).toEqual({ type: 'failed', message: 'provider down' })
+        expect(terminal(events)).toEqual({ type: 'failed', message: 'provider down' })
 
         const session = await get(`/${res.body.sessionId}`)
         expect(session.body.messages.at(-1)).toMatchObject({ role: 'assistant', stopReason: 'error' })
@@ -230,6 +249,88 @@ describe('POST /messages and the stream', () => {
     })
 })
 
+describe('titles', () => {
+    it('titles a new session from its first message and streams the title before the stream ends', async () => {
+        titleAnswer = 'JLPT N3 plan'
+        useScript([{ text: 'Sure.' }])
+        const res = await post({ text: 'I want to pass JLPT N3' })
+        const events = await streamEvents(res.body.runId)
+
+        expect(events).toContainEqual({ type: 'session_title', sessionId: res.body.sessionId, title: 'JLPT N3 plan' })
+        expect(titleCreate).toHaveBeenCalledTimes(1)
+        expect(titleCreate.mock.calls[0]![0].input).toBe('User: I want to pass JLPT N3')
+
+        const session = await get(`/${res.body.sessionId}`)
+        expect(session.body.session.title).toBe('JLPT N3 plan')
+    })
+
+    it('waits for the reply when the first message is too short', async () => {
+        useScript([{ text: 'Hello! What are you working on?' }])
+        const res = await post({ text: 'hi' })
+        const events = await streamEvents(res.body.runId)
+
+        const doneAt = events.findIndex((e) => e.type === 'done')
+        const titleAt = events.findIndex((e) => e.type === 'session_title')
+        expect(titleAt).toBeGreaterThan(doneAt)
+        expect(titleCreate.mock.calls[0]![0].input).toContain('Assistant: Hello! What are you working on?')
+    })
+
+    it('falls back to the truncated message when the title call fails', async () => {
+        titleAnswer = new Error('down')
+        useScript([{ text: 'Sure.' }])
+        const res = await post({ text: 'Plan my study week' })
+        const events = await streamEvents(res.body.runId)
+        expect(events).toContainEqual(expect.objectContaining({ type: 'session_title', title: 'Plan my study week' }))
+    })
+
+    it('still titles a session whose run failed', async () => {
+        useScript([{ failToOpen: new Error('provider down') }])
+        const res = await post({ text: 'Plan my study week' })
+        const events = await streamEvents(res.body.runId)
+        expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['failed', 'session_title']))
+    })
+
+    it('does not title a continued session', async () => {
+        useScript([{ text: 'Hello.' }])
+        const first = await post({ text: 'Plan my study week' })
+        await streamEvents(first.body.runId)
+        titleCreate.mockClear()
+
+        useScript([{ text: 'Again.' }])
+        const second = await post({ sessionId: first.body.sessionId, text: 'one more thing' })
+        const events = await streamEvents(second.body.runId)
+        expect(events.some((e) => e.type === 'session_title')).toBe(false)
+        expect(titleCreate).not.toHaveBeenCalled()
+    })
+
+    it('searches the list by title', async () => {
+        for (const [text, title] of [
+            ['Learn Japanese grammar', 'JLPT N3 plan'],
+            ['Build the landing page', 'Website launch'],
+        ] as const) {
+            titleAnswer = title
+            useScript([{ text: 'Ok.' }])
+            const res = await post({ text })
+            await streamEvents(res.body.runId)
+        }
+
+        const found = await get('/?q=jlpt')
+        expect(found.body.sessions.map((s: { title: string }) => s.title)).toEqual(['JLPT N3 plan'])
+        expect((await get('/?q=%25')).body.sessions).toEqual([])
+        expect((await get('/?q=')).body.sessions).toHaveLength(2)
+    })
+})
+
+describe('sessionRepository.setTitle', () => {
+    it('never overwrites an existing title', async () => {
+        const session = await sessionRepo.insert({ userId: user.id, workingSet: [] }, t.db)
+        expect(await sessionRepo.setTitle(session.id, 'First', t.db)).toBe(true)
+        expect(await sessionRepo.setTitle(session.id, 'Second', t.db)).toBe(false)
+        const [row] = await t.db.select().from(sessions).where(eq(sessions.id, session.id))
+        expect(row?.title).toBe('First')
+    })
+})
+
 describe('fault injection', () => {
     it('is refused when the server has it off', async () => {
         const res = await post({ text: 'hi', faults: ['tool-error:record_progress'] })
@@ -249,7 +350,7 @@ describe('fault injection', () => {
         const res = await post({ text: 'hi', faults: ['tool-error:create_goal'] })
         expect(res.status).toBe(202)
         const events = await streamEvents(res.body.runId)
-        const done = events.at(-1)
+        const done = terminal(events)
         expect(done).toMatchObject({ type: 'done' })
         expect(done?.type === 'done' && done.injectedFaults).toHaveLength(1)
 
@@ -281,7 +382,7 @@ describe('cancelling', () => {
         release()
 
         const events = await streamEvents(res.body.runId)
-        expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'aborted' })
+        expect(terminal(events)).toMatchObject({ type: 'done', stopReason: 'aborted' })
         const session = await get(`/${res.body.sessionId}`)
         expect(session.body.messages.at(-1)).toMatchObject({ stopReason: 'aborted' })
     })

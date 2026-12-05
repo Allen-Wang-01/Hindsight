@@ -50,6 +50,8 @@ export type AgentSseEvent =
     }
     /** The run threw instead of returning a result. */
     | { type: 'failed'; message: string }
+    /** Goal chat only: the new conversation's title. May arrive before or after `done`. */
+    | { type: 'session_title'; sessionId: string; title: string }
 
 export type EmitSseEvent = (event: AgentSseEvent) => void
 
