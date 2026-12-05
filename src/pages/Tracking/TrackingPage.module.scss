@@ -39,6 +39,27 @@ $breakpoint: 768px;
     margin-top: 16px;
 }
 
+.undated {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid t.$color-border;
+
+    &[open] > .undatedSummary {
+        margin-bottom: 12px;
+    }
+}
+
+.undatedSummary {
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    color: t.$color-ink-mute;
+
+    &:hover {
+        color: t.$color-ink;
+    }
+}
+
 .groupTitle {
     display: inline-block;
     margin-bottom: 2px;

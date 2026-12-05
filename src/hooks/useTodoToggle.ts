@@ -29,10 +29,9 @@ function patchDetail(detail: GoalDetail, { todoId, status }: ToggleVars): GoalDe
 }
 
 function patchWeek(week: WeekOverview, { todoId, status }: ToggleVars): WeekOverview {
-    return {
-        ...week,
-        todos: week.todos.map((row) => (row.todo.id === todoId ? { ...row, todo: withStatus(row.todo, status) } : row)),
-    }
+    const patch = (rows: WeekOverview['todos']) =>
+        rows.map((row) => (row.todo.id === todoId ? { ...row, todo: withStatus(row.todo, status) } : row))
+    return { ...week, todos: patch(week.todos), undatedTodos: patch(week.undatedTodos) }
 }
 
 /**

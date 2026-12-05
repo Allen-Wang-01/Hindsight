@@ -198,6 +198,8 @@ export interface WeekOverview {
     weekEnd: string
     today: string
     todos: { todo: Todo; goal: GoalRef }[]
+    /** Open todos with no due date, and undated todos completed this week. */
+    undatedTodos: { todo: Todo; goal: GoalRef }[]
     upcomingMilestones: { milestone: Milestone; goal: GoalRef; daysUntilDue: number }[]
     goals: {
         goal: GoalRef & { type: GoalType }

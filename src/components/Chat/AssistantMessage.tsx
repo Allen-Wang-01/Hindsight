@@ -1,5 +1,6 @@
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { formatMessageTime } from '../../utils/dates'
 import { RunningToolChip, ToolCallChip, type ChipCall } from './ToolCallChip'
 import styles from './Chat.module.scss'
 
@@ -15,10 +16,12 @@ interface AssistantMessageProps {
     note?: string | null
     /** Still replying and nothing to show yet. */
     thinking?: boolean
+    /** When the reply was saved; absent while it streams. */
+    time?: string
 }
 
 /** One assistant reply: each turn's narration, followed by the tool calls of that turn. */
-const AssistantMessage = ({ turns, note, thinking }: AssistantMessageProps) => (
+const AssistantMessage = ({ turns, note, thinking, time }: AssistantMessageProps) => (
     <div className={styles.assistant}>
         {turns.map((turn) => (
             <div key={turn.turn} className={styles.turn}>
@@ -39,6 +42,11 @@ const AssistantMessage = ({ turns, note, thinking }: AssistantMessageProps) => (
         ))}
         {thinking && <div className={styles.thinking} aria-label="Thinking"><span /><span /><span /></div>}
         {note && <p className={styles.note}>{note}</p>}
+        {time && (
+            <time className={styles.time} dateTime={time}>
+                {formatMessageTime(time)}
+            </time>
+        )}
     </div>
 )
 

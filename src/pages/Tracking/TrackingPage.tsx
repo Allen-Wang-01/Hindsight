@@ -21,6 +21,20 @@ function byGoal(rows: WeekOverview['todos']): { goal: GoalRef; todos: Todo[] }[]
     return [...groups.values()]
 }
 
+const TodoGroups = ({ rows, today }: { rows: WeekOverview['todos']; today: string }) =>
+    byGoal(rows).map(({ goal, todos }) => (
+        <div key={goal.id} className={styles.todoGroup}>
+            <Link to={`/goals/${goal.id}`} className={styles.groupTitle}>
+                {goal.title}
+            </Link>
+            <ul className={goalStyles.todos}>
+                {todos.map((todo) => (
+                    <TodoRow key={todo.id} todo={todo} editable today={today} />
+                ))}
+            </ul>
+        </div>
+    ))
+
 function dueText(daysUntilDue: number): string {
     if (daysUntilDue < 0) return `${plural(-daysUntilDue, 'day')} overdue`
     if (daysUntilDue === 0) return 'Due today'
@@ -56,20 +70,19 @@ const TrackingPage = () => {
                         <section className={`${styles.panel} ${styles.main}`}>
                             <h2 className={goalStyles.sectionTitle}>This week</h2>
                             {data.todos.length === 0 ? (
-                                <p className={goalStyles.emptyNote}>No todos due this week.</p>
+                                <p className={goalStyles.emptyNote}>
+                                    {data.undatedTodos.length === 0 ? 'No todos this week.' : 'No todos due this week.'}
+                                </p>
                             ) : (
-                                byGoal(data.todos).map(({ goal, todos }) => (
-                                    <div key={goal.id} className={styles.todoGroup}>
-                                        <Link to={`/goals/${goal.id}`} className={styles.groupTitle}>
-                                            {goal.title}
-                                        </Link>
-                                        <ul className={goalStyles.todos}>
-                                            {todos.map((todo) => (
-                                                <TodoRow key={todo.id} todo={todo} editable today={data.today} />
-                                            ))}
-                                        </ul>
-                                    </div>
-                                ))
+                                <TodoGroups rows={data.todos} today={data.today} />
+                            )}
+                            {data.undatedTodos.length > 0 && (
+                                <details className={styles.undated}>
+                                    <summary className={styles.undatedSummary}>
+                                        No due date ({data.undatedTodos.length})
+                                    </summary>
+                                    <TodoGroups rows={data.undatedTodos} today={data.today} />
+                                </details>
                             )}
                         </section>
 

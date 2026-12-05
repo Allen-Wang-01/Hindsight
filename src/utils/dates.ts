@@ -13,6 +13,12 @@ export function formatDateTime(iso: string): string {
     return d.year() === dayjs().year() ? d.format('MMM D, HH:mm') : d.format('MMM D, YYYY HH:mm')
 }
 
+/** "14:05" today, "Dec 4, 14:05" this year, "Dec 4, 2025 14:05" before. */
+export function formatMessageTime(iso: string): string {
+    const d = dayjs(iso)
+    return d.isSame(dayjs(), 'day') ? d.format('HH:mm') : formatDateTime(iso)
+}
+
 /** "today", "yesterday", "3 days ago", by calendar day in the browser's time zone. */
 export function daysAgo(iso: string): string {
     const days = dayjs().startOf('day').diff(dayjs(iso).startOf('day'), 'day')

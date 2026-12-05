@@ -87,6 +87,8 @@ $breakpoint: 768px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .toneGood {

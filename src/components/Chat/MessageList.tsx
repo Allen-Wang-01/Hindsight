@@ -1,6 +1,7 @@
 import type { LiveReply } from '../../hooks/useConversationStream'
 import type { ConversationMessage } from '../../types/api'
 import { stopNote } from '../../utils/chatText'
+import { formatMessageTime } from '../../utils/dates'
 import AssistantMessage, { type ReplyTurn } from './AssistantMessage'
 import styles from './Chat.module.scss'
 
@@ -57,11 +58,19 @@ const MessageList = ({ messages, pendingUserText, live }: MessageListProps) => {
         <div className={styles.messages}>
             {messages.map((message) =>
                 message.role === 'user' ? (
-                    <div key={message.id} className={styles.user}>
-                        {message.content}
+                    <div key={message.id} className={styles.userMessage}>
+                        <div className={styles.user}>{message.content}</div>
+                        <time className={styles.time} dateTime={message.occurredAt}>
+                            {formatMessageTime(message.occurredAt)}
+                        </time>
                     </div>
                 ) : (
-                    <AssistantMessage key={message.id} turns={savedTurns(message)} note={stopNote(message.stopReason)} />
+                    <AssistantMessage
+                        key={message.id}
+                        turns={savedTurns(message)}
+                        note={stopNote(message.stopReason)}
+                        time={message.occurredAt}
+                    />
                 ),
             )}
             {pendingUserText && <div className={styles.user}>{pendingUserText}</div>}
