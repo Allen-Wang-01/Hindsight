@@ -199,8 +199,10 @@ export interface WeekOverview {
     weekStart: string
     weekEnd: string
     today: string
-    /** Open todos due this week or overdue, and todos completed this week. Undated todos are left out. */
+    /** Open todos due this week or overdue, and dated todos completed this week. */
     todos: todoRepo.TodoWithGoal[]
+    /** Open todos with no due date, and undated todos completed this week. */
+    undatedTodos: todoRepo.TodoWithGoal[]
     /** Pending milestones overdue or due within UPCOMING_MILESTONE_DAYS. Negative daysUntilDue = overdue. */
     upcomingMilestones: (milestoneRepo.MilestoneWithGoal & { daysUntilDue: number })[]
     /** One row per active goal. */
@@ -218,7 +220,7 @@ export async function getWeekOverview(userId: string, db: Db = pg): Promise<Week
     const { start, end } = weekOf(today)
     const weekStartAt = new Date(`${start}T00:00:00Z`)
 
-    const todos = await todoRepo.listDueByUser(userId, { dueBy: end, completedSince: weekStartAt }, db)
+    const weekTodos = await todoRepo.listForWeekByUser(userId, { dueBy: end, completedSince: weekStartAt }, db)
     const milestones = await milestoneRepo.listDueByUser(
         userId,
         { dueBy: addDays(today, UPCOMING_MILESTONE_DAYS) },
@@ -231,7 +233,8 @@ export async function getWeekOverview(userId: string, db: Db = pg): Promise<Week
         weekStart: start,
         weekEnd: end,
         today,
-        todos,
+        todos: weekTodos.filter((row) => row.todo.dueDate !== null),
+        undatedTodos: weekTodos.filter((row) => row.todo.dueDate === null),
         upcomingMilestones: milestones.map((m) => ({ ...m, daysUntilDue: daysBetween(today, m.milestone.dueDate!) })),
         goals: cards.map((card) => ({
             goal: { id: card.goal.id, title: card.goal.title, type: card.goal.type },

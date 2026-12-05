@@ -228,6 +228,8 @@ describe('GET /api/tracking/week', () => {
                     { title: 'Overdue', dueDate: '2026-11-20' },
                     { title: 'Next week', dueDate: '2026-12-10' },
                     { title: 'Undated' },
+                    { title: 'Undated done this week' },
+                    { title: 'Undated done last week' },
                     { title: 'Done this week', dueDate: '2026-12-01' },
                     { title: 'Done last week', dueDate: '2026-11-25' },
                 ],
@@ -239,9 +241,11 @@ describe('GET /api/tracking/week', () => {
 
         clock = new Date('2026-11-27T10:00:00Z')
         await tracking.completeTodo(user.id, goal.id, byTitle('Done last week').id, db())
+        await tracking.completeTodo(user.id, goal.id, byTitle('Undated done last week').id, db())
         await tracking.recordProgress(user.id, goal.id, { summary: 'Last week' }, db())
         clock = NOW
         await tracking.completeTodo(user.id, goal.id, byTitle('Done this week').id, db())
+        await tracking.completeTodo(user.id, goal.id, byTitle('Undated done this week').id, db())
         await tracking.recordProgress(user.id, goal.id, { summary: 'This week' }, db())
 
         const archived = await goals.createGoal(
@@ -266,6 +270,10 @@ describe('GET /api/tracking/week', () => {
             'Due this week',
         ])
         expect(res.body.todos[0].goal).toEqual({ id: goal.id, title: 'JLPT N3' })
+        expect(res.body.undatedTodos.map((row: { todo: { title: string } }) => row.todo.title).sort()).toEqual([
+            'Undated',
+            'Undated done this week',
+        ])
 
         expect(
             res.body.upcomingMilestones.map((row: { milestone: { title: string }; daysUntilDue: number }) => [
@@ -278,8 +286,8 @@ describe('GET /api/tracking/week', () => {
         ])
 
         expect(res.body.goals).toHaveLength(1)
-        // This week: the todo_done event and one progress event.
-        expect(res.body.goals[0]).toMatchObject({ goal: { id: goal.id, type: 'learning' }, progressThisWeek: 2 })
+        // This week: two todo_done events and one progress event.
+        expect(res.body.goals[0]).toMatchObject({ goal: { id: goal.id, type: 'learning' }, progressThisWeek: 3 })
     })
 
     it('counts the week from Monday 00:00 UTC to Sunday', async () => {

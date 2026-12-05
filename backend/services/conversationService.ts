@@ -1,7 +1,7 @@
 // Goal chat conversations: one user message is one agent run, with history, goals and dossiers as context.
 import { randomUUID } from 'node:crypto'
 import { pg } from '../db/client.js'
-import type { Session, WorkingSetEntry } from '../db/schema/index.js'
+import type { MessageTurn, Session, WorkingSetEntry } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
 import { loadActiveGoals } from '../agent/context/activeGoals.js'
 import { renderHistory } from '../agent/context/history.js'
@@ -211,16 +211,31 @@ async function runInSession(
         },
     }
 
-    // Business time of each tool call, and the turns finished so far (for a run that throws).
+    // Business time of each tool call, the turns finished so far (for a run that throws),
+    // and the narration streamed in the unfinished turn (kept when the run is cancelled).
     const callTimes = new Map<ToolCallRecord, Date>()
     const finishedTurns: TurnRecord[] = []
+    let streaming: MessageTurn | null = null
     const hooks: AgentHooks = {
         ...opts.hooks,
+        onTurnStart(turn) {
+            streaming = { turn, text: '' }
+            opts.hooks?.onTurnStart?.(turn)
+        },
+        onTextDelta(delta) {
+            if (streaming) streaming.text += delta
+            opts.hooks?.onTextDelta?.(delta)
+        },
+        onStreamRetry(retry) {
+            if (streaming) streaming.text = streaming.text.slice(0, Math.max(0, streaming.text.length - retry.discardedChars))
+            opts.hooks?.onStreamRetry?.(retry)
+        },
         onToolEnd(call) {
             callTimes.set(call, now())
             opts.hooks?.onToolEnd?.(call)
         },
         onTurnEnd(turn) {
+            streaming = null
             finishedTurns.push(turn)
             opts.hooks?.onTurnEnd?.(turn)
         },
@@ -243,13 +258,15 @@ async function runInSession(
 
     await messageRepo.insertUserMessage({ sessionId: session.id, content: message, runId, occurredAt: now() }, db)
 
-    const finish = async (turns: TurnRecord[], content: string, stopReason: string) => {
+    const finish = async (turns: TurnRecord[], content: string, stopReason: string, cutOff: MessageTurn | null = null) => {
+        const savedTurns: MessageTurn[] = turns.map((t) => ({ turn: t.turn, text: t.text }))
+        if (cutOff) savedTurns.push(cutOff)
         await messageRepo.insertAssistantMessage(
             {
                 sessionId: session.id,
-                content,
+                content: cutOff ? cutOff.text : content,
                 runId,
-                turns: turns.map((t) => ({ turn: t.turn, text: t.text })),
+                turns: savedTurns,
                 stopReason,
                 occurredAt: now(),
             },
@@ -281,8 +298,15 @@ async function runInSession(
     }
 
     await tracer?.finish(result)
-    await finish(result.turns, result.finalText, result.stopReason)
+    // The loop drops a turn cancelled mid-stream; the reply keeps what the user already saw.
+    const cutOff = result.stopReason === 'aborted' ? cutOffTurn(streaming) : null
+    await finish(result.turns, result.finalText, result.stopReason, cutOff)
     return { sessionId: session.id, runId, result, manifest }
+}
+
+/** The unfinished turn's narration, if any was streamed. */
+function cutOffTurn(turn: MessageTurn | null): MessageTurn | null {
+    return turn && turn.text.trim().length > 0 ? { turn: turn.turn, text: turn.text } : null
 }
 
 function toolCallRows(turns: TurnRecord[], callTimes: Map<ToolCallRecord, Date>): messageRepo.NewToolCall[] {

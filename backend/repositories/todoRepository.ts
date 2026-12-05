@@ -1,6 +1,6 @@
 // Scoped by goalId; callers verify goal ownership first. Queries with ByUser in the name filter by the goal's owner.
 import { randomUUID } from 'node:crypto'
-import { and, asc, eq, gte, isNotNull, lte, max, or } from 'drizzle-orm'
+import { and, asc, eq, gte, isNull, lte, max, or, sql } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { goals, todos, type NewTodo, type Todo, type TodoStatus } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
@@ -43,10 +43,10 @@ export interface TodoWithGoal {
 }
 
 /**
- * Across the user's active goals: open todos due by `dueBy` (overdue included), and todos
- * with a due date completed since `completedSince`. Todos without a due date are left out.
+ * Across the user's active goals: open todos due by `dueBy` (overdue included) or with no
+ * due date, and todos completed since `completedSince`. Dated todos come first, soonest first.
  */
-export async function listDueByUser(
+export async function listForWeekByUser(
     userId: string,
     opts: { dueBy: string; completedSince: Date },
     db: Db = pg,
@@ -59,14 +59,13 @@ export async function listDueByUser(
             and(
                 eq(goals.userId, userId),
                 eq(goals.lifecycle, 'active'),
-                isNotNull(todos.dueDate),
                 or(
-                    and(eq(todos.status, 'open'), lte(todos.dueDate, opts.dueBy)),
+                    and(eq(todos.status, 'open'), or(isNull(todos.dueDate), lte(todos.dueDate, opts.dueBy))),
                     and(eq(todos.status, 'done'), gte(todos.completedAt, opts.completedSince)),
                 ),
             ),
         )
-        .orderBy(asc(todos.dueDate), asc(goals.title), asc(todos.position))
+        .orderBy(sql`${todos.dueDate} asc nulls last`, asc(goals.title), asc(todos.position))
 }
 
 export async function update(goalId: string, id: string, patch: TodoPatch, db: Db = pg): Promise<Todo | undefined> {

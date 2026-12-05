@@ -212,7 +212,41 @@ describe('sendMessage: failures', () => {
         expect(result.stopReason).toBe('aborted')
 
         const [, assistant] = await messageRepo.listBySession(sessionId, t.db)
-        expect(assistant).toMatchObject({ role: 'assistant', stopReason: 'aborted' })
+        expect(assistant).toMatchObject({ role: 'assistant', stopReason: 'aborted', content: 'Half a' })
+        // The loop drops the cut-off turn; the saved reply keeps what was streamed.
+        expect(assistant?.turns).toEqual([{ turn: 1, text: 'Half a' }])
+    })
+
+    it('keeps finished turns and their tool calls ahead of the cut-off narration', async () => {
+        const controller = new AbortController()
+        const { run } = send(
+            null,
+            'Set up my goal',
+            [
+                { text: 'Creating it.', calls: [CREATE_GOAL] },
+                { text: 'Here is a long pl', then: () => controller.abort() },
+            ],
+            { signal: controller.signal },
+        )
+        const { sessionId } = await run
+
+        const [, assistant] = await messageRepo.listBySession(sessionId, t.db)
+        expect(assistant?.content).toBe('Here is a long pl')
+        expect(assistant?.turns).toEqual([
+            { turn: 1, text: 'Creating it.' },
+            { turn: 2, text: 'Here is a long pl' },
+        ])
+        expect(assistant?.toolCalls.map((c) => c.name)).toEqual(['create_goal'])
+    })
+
+    it('saves nothing extra when cancelled before any narration', async () => {
+        const controller = new AbortController()
+        const { run } = send(null, 'Hello', [{ then: () => controller.abort() }], { signal: controller.signal })
+        const { sessionId } = await run
+
+        const [, assistant] = await messageRepo.listBySession(sessionId, t.db)
+        expect(assistant).toMatchObject({ stopReason: 'aborted', content: '' })
+        expect(assistant?.turns).toEqual([])
     })
 
     it('saves an error reply with the finished turns, releases the lock, and rethrows', async () => {

@@ -71,7 +71,7 @@ Scripts (from `backend/`, run with `npx tsx`):
 - Activity is not a table: it merges `progress_events` with applied `memory_changes` (`repositories/activityRepository.ts`).
 - Status (`achieved` / `archived` / `off_track` / `stalled` / `in_progress`) is computed on read by the pure function `domain/goalStatus.ts`; it is never stored.
 - Services throw `NotFoundError` (also for other users' goals) and `DomainValidationError` (with a `code`) from `services/errors.ts`.
-- Child-table repositories filter by `goalId` only; services must check ownership through the goal first. The exception is queries with `ByUser` in the name (e.g. `todoRepository.listDueByUser`), which span goals and filter by the owner themselves. Likewise `messageRepository` filters by `sessionId` only; check the session's owner first.
+- Child-table repositories filter by `goalId` only; services must check ownership through the goal first. The exception is queries with `ByUser` in the name (e.g. `todoRepository.listForWeekByUser`), which span goals and filter by the owner themselves. Likewise `messageRepository` filters by `sessionId` only; check the session's owner first.
 
 ### Auth
 - Access token (JWT, 15 min) in the `Authorization` header; refresh token (JWT, 7 days) in an httpOnly cookie. Only a SHA-256 hash of the refresh token is stored; `/auth/refresh` rotates it.
