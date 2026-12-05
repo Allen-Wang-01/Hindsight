@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A goal-focused personal agent: it remembers the full history of each of the user's goals and proactively moves them forward. The codebase is being rebuilt from the old **Hindsight** app (notes + weekly reports). The design and step-by-step plan live in `dev-notes/GOAL_AGENT_REDESIGN_PLAN.md`; each step has its own plan file in `dev-notes/`. Check them before starting a step.
 
-Step 0 (foundation and cleanup) is done: the old note, report, saved-memory and Python analytics code has been removed. Step 1 (goal domain data layer) is done: tables, repositories, services and status rules. Step 2 (conversation runtime) is done: a multi-turn goal chat agent with real goal tools, usable from `scripts/chat.ts`. Its end-to-end acceptance (cross-session memory, confirmation before goal changes, fault injection) is deferred to step 3 and will be checked in the frontend. No conversation HTTP routes or UI yet (step 3).
+Step 0 (foundation and cleanup) is done: the old note, report, saved-memory and Python analytics code has been removed. Step 1 (goal domain data layer) is done: tables, repositories, services and status rules. Step 2 (conversation runtime) is done: a multi-turn goal chat agent with real goal tools, usable from `scripts/chat.ts`. Step 3 (frontend MVP) is done: conversation, goal and tracking routes, session titles, and the web app (home composer, streaming chat with history sidebar, Goals page with detail, Tracking page). Step 2's end-to-end acceptance was checked there.
 
 ## Commands
 
@@ -48,8 +48,8 @@ Scripts (from `backend/`, run with `npx tsx`):
 - `context/` — goal chat context: `activeGoals.ts` (one line per active goal, up to 20), `workingSet.ts` (dossiers loaded in the conversation, up to 5, refreshed by version), `history.ts` (text replay of the conversation, 200k-token budget).
 - `dossierRender.ts` — renders a `GoalDossier` as compact text for the model, with every id.
 - `context.ts` — conversation size estimation and in-run compaction.
-- `runRegistry.ts` — active-run limits (global and per user), 90 s run deadline, cancellation, abort on shutdown. In-process; used by the `/agent` demo.
-- `faults.ts` — fault injection (tool error / timeout / stream interrupt), enabled only when `AGENT_FAULT_INJECTION=on`. Fault targets are checked against the spec's tool names.
+- `runRegistry.ts` — active-run limits (global and per user; `checkRunLimits` checks them up front), run deadline (90 s default, `deadlineMs` per run; goal chat uses 180 s), cancellation, SSE replay, abort on shutdown. In-process; used by the `/agent` demo and conversations.
+- `faults.ts` — fault injection (tool error / timeout / stream interrupt), enabled only when `AGENT_FAULT_INJECTION=on`. Fault targets are checked against the spec's tool names; `faultPlanFromRequest` parses a request's specs.
 - `runTrace.ts` — writes each run's trajectory to `llm_traces`, one row per model call. Tool calls are stored as summaries (no full results). `extra` carries `sessionId`, the run's `manifest` (first row only) and `fetched` (dossiers read that turn, with version).
 - `sseEvents.ts` — SSE event shapes streamed to the frontend.
 - Routes: `/api/agent/*` (`routes/agent.ts`, `controllers/agentController.ts`), evidence review demo only. Stream paths end in `/stream` and authenticate via the refresh cookie, since `EventSource` cannot send headers.
@@ -57,12 +57,19 @@ Scripts (from `backend/`, run with `npx tsx`):
 ### Conversations
 - Tables (`db/schema/conversations.ts`): `sessions` (title, `working_set` jsonb, `last_message_at`, run lock), `messages` (user and assistant; assistant rows keep each turn's narration and `stop_reason`), `message_tool_calls` (every tool call with arguments, full result, outcome, goal id and, for dossier reads, the goal version).
 - `services/conversationService.ts` — `sendMessage(userId, sessionId | null, text, opts)` runs one message as one agent run: lock → load or create the session → read history, refresh the working set, load active goals → save the user message → run the goal chat spec → save the assistant message and its tool calls → update the working set and `last_message_at` → unlock.
+  - It is split into `prepareMessage` (validate, lock, create the session) and `runPreparedMessage` (the run; unlocks in `finally`), so the HTTP route can answer before the run. `discardPreparedMessage` unlocks a prepared message that will not run and deletes its session if it was new.
   - A session is created by its first message (`sessionId = null`, optional `preloadGoalIds`); there are no empty sessions.
   - One run per session: `sessions.active_run_id` is taken with a conditional update and released in `finally`. A lock older than 10 minutes is treated as stale. A busy session throws `SessionBusyError`.
-  - A run that throws still saves an assistant message with `stop_reason = 'error'`, then throws `ConversationRunError` carrying `sessionId` and `runId` (the original error is its `cause`), so a failed first message still yields the new session's id. Errors before the run (empty message, unknown session or preload goal, busy session) are thrown as they are. A cancelled run is not an error: it saves `aborted` and returns normally.
+  - A run that throws still saves an assistant message with `stop_reason = 'error'`, then throws `ConversationRunError` carrying `sessionId` and `runId` (the original error is its `cause`), so a failed first message still yields the new session's id. Errors before the run (empty message, unknown session or preload goal, busy session) are thrown as they are. A cancelled run is not an error: it saves `aborted`, keeps any narration streamed before the cut, and returns normally.
   - Working set after a run: dossier reads add the fresh copy; a write to a goal already in the set marks it most recent (the next run's version check re-renders it); a write to a goal not in the set loads its dossier. Least recently used entries are evicted past 5.
 - Goal chat preamble order, stable parts first for prompt caching: system prompt → history → active goals (with the current time) → working set → the new message.
-- Titles are not generated yet (`sessions.title` stays null until step 3).
+- Titles: `services/sessionTitleService.ts` `generateTitle` makes one from the first message (and the reply, when the message is under 10 characters), with `call_site = 'session_title'`. It never throws; it falls back to the cut first message. The controller runs it alongside the reply and sends a `session_title` SSE event; `scripts/chat.ts` sessions get no title.
+- Routes: `/api/conversations/*` (`routes/conversations.ts`, `controllers/conversationController.ts`, built with injected deps for tests). `POST /messages` checks run limits, prepares the message and answers 202 with `{ sessionId, runId }`; the run continues in `runRegistry` and the client follows `GET /runs/:runId/stream`. `DELETE /runs/:runId` cancels. Also `GET /` (list, `?q=` searches titles), `GET /:sessionId`, `GET /config`. Errors: 400 invalid, 404 unknown, 409 busy session, 429 run limit.
+
+### Goal and tracking routes
+- `/api/goals` (`routes/goals.ts`, `controllers/goalController.ts`): list of goal cards (`?lifecycle=`), goal detail, activity (opaque cursor), and `PATCH /:goalId/todos/:todoId` to check a todo off or reopen it. Panel writes carry no source and show as "from panel".
+- `/api/tracking/week` (`routes/tracking.ts`, `controllers/trackingController.ts`): `trackingService.getWeekOverview`, the current UTC week (Monday to Sunday): dated todos due this week or overdue, undated todos, milestones due within 14 days, and each active goal's status and progress count.
+- Shared controller helpers: `controllers/httpHelpers.ts` (`requireUserId`, `paramOf`, `sendServiceError`).
 
 ### Goal domain
 - Tables (`db/schema/goals.ts`, `tracking.ts`, `memoryChanges.ts`): `goals`, `milestones`, `todos`, `progress_events`, `blockers`, `memory_changes`.
@@ -114,10 +121,14 @@ New Postgres access goes through Drizzle (`backend/db/client.ts`, exported as `p
 
 - **State**: Redux for auth (`authSlice`); TanStack Query client in `src/library/queryClient.ts`
 - **Styling**: SCSS modules per component; design tokens in `src/styles/_token.scss`
-- **Routes**: `/` (LandingPage), `/login`, `/register`, `/home` (placeholder `pages/Home/HomePage`), `/agent` (`pages/AgentDemo`) — all protected except landing/auth
+- **Routes**: `/` (LandingPage), `/login`, `/register`; inside `components/AppShell` (sidebar with conversation history, a drawer below 768px): `/home` (composer; `?goal=<id>` preloads a goal), `/c/:sessionId` (chat), `/goals` (`?show=`), `/goals/:goalId` (`?tab=activity`), `/tracking`; `/agent` (`pages/AgentDemo`) stays outside the shell — all protected except landing/auth
 - **Auth flow**: On mount, `AppContent` attempts token refresh via `/auth/refresh`. `ProtectedRoute` handles redirect; landing/login/register stay accessible without auth. `api/axios.ts` retries a 401 once after refreshing.
+- **API layer**: `src/api/conversations.ts`, `goals.ts`, `tracking.ts` (each exports its query keys); response types in `src/types/api.ts`, SSE types in `src/types/stream.ts`.
+- **Chat**: `useConversationStream` follows a run over `EventSource` and refreshes queries when it ends; the stream is closed on error, never reconnected (a reconnect would replay the whole run). Components in `components/Chat/` (message list, tool call chips, composer, dev fault panel).
+- **Goals and tracking**: components in `components/Goals/`; `useTodoToggle` checks todos off with an optimistic update of the detail and week caches.
 - **Agent stream**: `useAgentStream` opens an `EventSource` to `/agent/runs/:runId/stream`.
 - **API errors**: use `getApiErrorMessage()` from `src/utils/apiErrorMessage.ts`.
+- **Dates**: display helpers in `src/utils/dates.ts`; times show in the browser's time zone.
 
 ## Environment
 
