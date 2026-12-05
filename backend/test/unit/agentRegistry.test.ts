@@ -16,6 +16,7 @@ import {
     abortAllRuns,
     activeRunCount,
     cancelRun,
+    checkRunLimits,
     resetRegistry,
     startRun,
     subscribe,
@@ -271,6 +272,42 @@ describe('run registry', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('honours a per-run deadline', async () => {
+        vi.useFakeTimers();
+        try {
+            const subject = abortableRun();
+            const deadlineMs = RUN_DEADLINE_MS * 2;
+            startRun({ runId: 'run-1', userId: USER, deadlineMs, run: subject.run });
+
+            await vi.advanceTimersByTimeAsync(RUN_DEADLINE_MS);
+            expect(subject.ctx()?.signal.aborted).toBe(false);
+
+            await vi.advanceTimersByTimeAsync(deadlineMs - RUN_DEADLINE_MS);
+            expect(subject.ctx()?.signal.reason).toBe(ABORT_DEADLINE);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('reports the ceiling a new run would hit without starting one', () => {
+        expect(checkRunLimits(USER)).toBeNull();
+
+        const runs = [];
+        for (let i = 0; i < MAX_ACTIVE_RUNS_PER_USER; i++) {
+            const subject = controllableRun();
+            runs.push(subject);
+            startRun({ runId: `run-${i}`, userId: USER, run: subject.run });
+        }
+
+        const limit = checkRunLimits(USER);
+        expect(limit).toBeInstanceOf(RunLimitError);
+        expect(limit?.scope).toBe('user');
+        expect(checkRunLimits(OTHER_USER)).toBeNull();
+        expect(activeRunCount()).toBe(MAX_ACTIVE_RUNS_PER_USER);
+
+        for (const subject of runs) subject.release();
     });
 
     it('aborts everything on shutdown and waits for it to unwind', async () => {

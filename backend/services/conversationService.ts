@@ -69,6 +69,17 @@ export interface SendMessageResult {
     manifest: GoalChatManifest
 }
 
+/** A message whose session exists and is locked for its run, but whose run has not started. */
+export interface PreparedMessage {
+    userId: string
+    session: Session
+    runId: string
+    message: string
+    preloadGoalIds: string[]
+    /** True when this message created the session. */
+    isNewSession: boolean
+}
+
 /**
  * Runs one message in a session. A null sessionId starts a new session with this message.
  * Only one run per session at a time; a second one gets SessionBusyError.
@@ -81,6 +92,20 @@ export async function sendMessage(
     text: string,
     opts: SendMessageOptions = {},
 ): Promise<SendMessageResult> {
+    const prepared = await prepareMessage(userId, sessionId, text, opts)
+    return runPreparedMessage(prepared, opts)
+}
+
+/**
+ * Validates the message, then creates the session (null sessionId) or locks the existing one.
+ * The caller must follow with runPreparedMessage or discardPreparedMessage to release the lock.
+ */
+export async function prepareMessage(
+    userId: string,
+    sessionId: string | null,
+    text: string,
+    opts: Pick<SendMessageOptions, 'preloadGoalIds' | 'db'> = {},
+): Promise<PreparedMessage> {
     const db = opts.db ?? pg
     const message = text.trim()
     if (message.length === 0) throw new DomainValidationError('empty_message', 'Message must not be empty')
@@ -91,12 +116,27 @@ export async function sendMessage(
         sessionId === null
             ? await startSession(userId, runId, preloadGoalIds, db)
             : await lockSession(userId, sessionId, runId, db)
+    return { userId, session, runId, message, preloadGoalIds, isNewSession: sessionId === null }
+}
 
+/** Runs a prepared message and releases the session lock when done. */
+export async function runPreparedMessage(
+    prepared: PreparedMessage,
+    opts: SendMessageOptions = {},
+): Promise<SendMessageResult> {
+    const db = opts.db ?? pg
+    const { userId, session, runId, message, preloadGoalIds } = prepared
     try {
         return await runInSession(userId, session, runId, message, preloadGoalIds, opts, db)
     } finally {
         await sessionRepo.releaseRun(session.id, runId, db)
     }
+}
+
+/** Gives up a prepared message without running it: releases the lock and deletes a session it created. */
+export async function discardPreparedMessage(prepared: PreparedMessage, db: Db = pg): Promise<void> {
+    await sessionRepo.releaseRun(prepared.session.id, prepared.runId, db)
+    if (prepared.isNewSession) await sessionRepo.deleteEmpty(prepared.session.id, db)
 }
 
 async function startSession(userId: string, runId: string, preloadGoalIds: string[], db: Db): Promise<Session> {

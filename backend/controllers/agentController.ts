@@ -7,8 +7,8 @@
  */
 import { randomUUID } from 'crypto'
 import type { Request, Response } from 'express'
-import { createFaultPlan, isFaultInjectionEnabled, parseFault } from '../agent/faults.js'
-import type { Fault, FaultPlan } from '../agent/faults.js'
+import { faultPlanFromRequest, isFaultInjectionEnabled } from '../agent/faults.js'
+import type { FaultPlan } from '../agent/faults.js'
 import { DEFAULT_BUDGET, DEFAULT_MODEL, runAgent } from '../agent/loop.js'
 import type { AgentBudget } from '../agent/loop.js'
 import { toolNamesOf } from '../agent/spec.js'
@@ -29,8 +29,6 @@ import type { FixtureInput } from '../agent/tools/stubs.js'
 
 /** Written to every trace row, separating these runs from the terminal runner's. */
 const RUN_ORIGIN = 'demo'
-
-const MAX_FAULTS_PER_RUN = 3
 
 /**
  * Ceiling on the per-call output limit a request may set. Lowering it is how a
@@ -91,38 +89,6 @@ function resolveMaxOutputTokens(body: Record<string, unknown>): number | undefin
 }
 
 /**
- * Parses the requested fault specs into a plan. Returns null when none were
- * requested, or an error message when the request is rejected.
- */
-function resolveFaults(
-    body: Record<string, unknown>,
-    toolNames: readonly string[]
-): FaultPlan | null | string {
-    const raw = body['faults']
-    if (raw === undefined || raw === null) return null
-
-    if (!Array.isArray(raw) || raw.some(spec => typeof spec !== 'string')) {
-        return 'faults must be an array of strings'
-    }
-    if (raw.length === 0) return null
-    if (raw.length > MAX_FAULTS_PER_RUN) {
-        return `at most ${MAX_FAULTS_PER_RUN} faults per run`
-    }
-    if (!isFaultInjectionEnabled()) {
-        return 'fault injection is off on this server'
-    }
-
-    let faults: Fault[]
-    try {
-        faults = raw.map(spec => parseFault(spec as string, toolNames))
-    } catch (err) {
-        return err instanceof Error ? err.message : String(err)
-    }
-
-    return createFaultPlan(faults)
-}
-
-/**
  * GET /api/agent/inputs
  * The available inputs and the limits a run will be held to.
  */
@@ -173,7 +139,7 @@ export const createAgentRun = async (req: Request, res: Response): Promise<void>
 
     const spec = buildEvidenceReviewSpec(input)
 
-    const faults = resolveFaults(body, toolNamesOf(spec))
+    const faults = faultPlanFromRequest(body['faults'], toolNamesOf(spec))
     if (typeof faults === 'string') {
         res.status(400).json({ error: faults })
         return

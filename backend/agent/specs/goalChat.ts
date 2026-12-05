@@ -19,6 +19,12 @@ export const GOAL_CHAT_BUDGET: AgentBudget = {
     maxCostUsd: 0.2,
 }
 
+/** Wall-clock limit on one goal chat run started over HTTP. */
+export const GOAL_CHAT_DEADLINE_MS = 180_000
+
+/** Valid fault injection targets for goal chat runs. */
+export const GOAL_CHAT_TOOL_NAMES: string[] = Object.keys(GOAL_HANDLERS)
+
 export interface GoalChatContext {
     /** Rendered conversation so far (see context/history.ts). */
     history: InputItem[]

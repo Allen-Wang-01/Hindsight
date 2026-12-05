@@ -19,7 +19,7 @@ import type {
 
 export type AgentSseEvent =
     /** Run metadata, always first on the wire. */
-    | { type: 'run_started'; runId: string; inputId: string; model: string }
+    | { type: 'run_started'; runId: string; inputId: string; model: string; sessionId?: string }
     | { type: 'turn_start'; turn: number }
     /** One slice of narration. Replay delivers the whole turn as a single one. */
     | { type: 'reasoning_delta'; turn: number; delta: string }
@@ -87,9 +87,12 @@ export function createSseHooks(emit: EmitSseEvent): AgentHooks {
 export function runStartedEvent(
     runId: string,
     inputId: string,
-    model: string
+    model: string,
+    sessionId?: string
 ): AgentSseEvent {
-    return { type: 'run_started', runId, inputId, model }
+    return sessionId === undefined
+        ? { type: 'run_started', runId, inputId, model }
+        : { type: 'run_started', runId, inputId, model, sessionId }
 }
 
 export function doneEvent(result: AgentRunResult): AgentSseEvent {

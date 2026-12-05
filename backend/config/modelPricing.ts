@@ -1,6 +1,6 @@
 /**
  * Per-model token pricing, in USD per 1,000,000 tokens.
- * Source: provider pricing pages, captured 2026-08-19.
+ * Source: provider pricing pages, captured 2026-08-19 (gpt-6-luna: 2026-12-05).
  */
 
 export interface ModelPrice {
@@ -9,9 +9,15 @@ export interface ModelPrice {
     output?: number        // USD per 1M output tokens; omitted for embedding models
 }
 
-export const PRICING_VERSION = '2026-08'
+export const PRICING_VERSION = '2026-12'
 
 export const MODEL_PRICING: Record<string, ModelPrice> = {
+    // Cache writes cost $0.125 per 1M; not counted, since usage reports no cache-write tokens.
+    'gpt-6-luna': {
+        input: 0.10,
+        cachedInput: 0.01,
+        output: 0.50,
+    },
     'gpt-5.6-luna': {
         input: 0.20,
         cachedInput: 0.02,

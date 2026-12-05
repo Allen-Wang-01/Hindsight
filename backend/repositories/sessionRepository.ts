@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, desc, eq, isNull, lt, notExists, or, sql } from 'drizzle-orm'
 import { pg } from '../db/client.js'
-import { sessions, type NewSession, type Session, type WorkingSetEntry } from '../db/schema/index.js'
+import { messages, sessions, type NewSession, type Session, type WorkingSetEntry } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
 
 export async function insert(values: Omit<NewSession, 'id'>, db: Db = pg): Promise<Session> {
@@ -44,6 +44,20 @@ export async function updateWorkingSet(
 
 export async function touch(sessionId: string, lastMessageAt: Date, db: Db = pg): Promise<void> {
     await db.update(sessions).set({ lastMessageAt }).where(eq(sessions.id, sessionId))
+}
+
+/** Deletes the session only if it has no messages. Returns whether it was deleted. */
+export async function deleteEmpty(sessionId: string, db: Db = pg): Promise<boolean> {
+    const rows = await db
+        .delete(sessions)
+        .where(
+            and(
+                eq(sessions.id, sessionId),
+                notExists(db.select({ id: messages.id }).from(messages).where(eq(messages.sessionId, sessionId))),
+            ),
+        )
+        .returning({ id: sessions.id })
+    return rows.length > 0
 }
 
 /** A lock older than this is treated as left behind by a crashed process. */

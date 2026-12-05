@@ -57,6 +57,8 @@ export interface StartRunParams {
     /** Chosen by the caller so the trace tracer can share it. */
     runId: string
     userId: string
+    /** Wall-clock limit for this run. Defaults to RUN_DEADLINE_MS. */
+    deadlineMs?: number
     /** Does the actual work. Expected to emit its own terminal event. */
     run: (ctx: RunContext) => Promise<void>
 }
@@ -138,19 +140,32 @@ function finish(entry: RunEntry): void {
     entry.subscribers.clear()
 }
 
-/** Registers and starts a run. Throws RunLimitError when a ceiling is reached. */
-export function startRun({ runId, userId, run }: StartRunParams): void {
-    pruneFinished()
-
+/** The ceiling a new run for this user would hit, or null if it can start. */
+function limitError(userId: string): RunLimitError | null {
     if (activeRunCount() >= MAX_ACTIVE_RUNS) {
-        throw new RunLimitError('global', `too many runs in flight (max ${MAX_ACTIVE_RUNS})`)
+        return new RunLimitError('global', `too many runs in flight (max ${MAX_ACTIVE_RUNS})`)
     }
     if (activeRunCountForUser(userId) >= MAX_ACTIVE_RUNS_PER_USER) {
-        throw new RunLimitError(
+        return new RunLimitError(
             'user',
             `you already have ${MAX_ACTIVE_RUNS_PER_USER} run(s) in flight`
         )
     }
+    return null
+}
+
+/** Checks the ceilings without starting anything. Returns the error startRun would throw, or null. */
+export function checkRunLimits(userId: string): RunLimitError | null {
+    pruneFinished()
+    return limitError(userId)
+}
+
+/** Registers and starts a run. Throws RunLimitError when a ceiling is reached. */
+export function startRun({ runId, userId, deadlineMs = RUN_DEADLINE_MS, run }: StartRunParams): void {
+    pruneFinished()
+
+    const limit = limitError(userId)
+    if (limit) throw limit
 
     const controller = new AbortController()
     // `settled` is replaced immediately below; the run body needs the entry to
@@ -167,9 +182,9 @@ export function startRun({ runId, userId, run }: StartRunParams): void {
     runs.set(runId, entry)
 
     const deadline = setTimeout(() => {
-        log.warn('run_deadline_reached', { runId, deadlineMs: RUN_DEADLINE_MS })
+        log.warn('run_deadline_reached', { runId, deadlineMs })
         controller.abort(ABORT_DEADLINE)
-    }, RUN_DEADLINE_MS)
+    }, deadlineMs)
     // The run's own promise keeps the process alive; this timer must not.
     deadline.unref?.()
 

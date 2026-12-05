@@ -46,6 +46,36 @@ export function isFaultInjectionEnabled(): boolean {
     return process.env[ENV_FLAG] === 'on'
 }
 
+export const MAX_FAULTS_PER_RUN = 3
+
+/**
+ * Parses fault specs from a request body field into a plan. Returns null when none
+ * were requested, or an error message when the request is rejected.
+ */
+export function faultPlanFromRequest(raw: unknown, toolNames: readonly string[]): FaultPlan | null | string {
+    if (raw === undefined || raw === null) return null
+
+    if (!Array.isArray(raw) || raw.some(spec => typeof spec !== 'string')) {
+        return 'faults must be an array of strings'
+    }
+    if (raw.length === 0) return null
+    if (raw.length > MAX_FAULTS_PER_RUN) {
+        return `at most ${MAX_FAULTS_PER_RUN} faults per run`
+    }
+    if (!isFaultInjectionEnabled()) {
+        return 'fault injection is off on this server'
+    }
+
+    let faults: Fault[]
+    try {
+        faults = raw.map(spec => parseFault(spec as string, toolNames))
+    } catch (err) {
+        return err instanceof Error ? err.message : String(err)
+    }
+
+    return createFaultPlan(faults)
+}
+
 /**
  * The only way to build a plan, so the gate cannot be bypassed by a caller
  * that forgets it. Returns null when injection is off; the run then takes the
