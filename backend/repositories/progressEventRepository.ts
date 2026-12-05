@@ -1,6 +1,6 @@
-// Scoped by goalId; callers verify goal ownership first.
+// Scoped by goalId; callers verify goal ownership first. Queries with ByUser in the name filter by user_id.
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, max } from 'drizzle-orm'
+import { and, count, desc, eq, gte, max } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { progressEvents, type NewProgressEvent, type ProgressEvent } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
@@ -35,6 +35,16 @@ export async function lastOccurredAt(goalId: string, db: Db = pg): Promise<Date 
         .from(progressEvents)
         .where(eq(progressEvents.goalId, goalId))
     return row?.value ?? null
+}
+
+/** Events per goal for the user since `since`; goals with none are absent. */
+export async function countByUserSince(userId: string, since: Date, db: Db = pg): Promise<Map<string, number>> {
+    const rows = await db
+        .select({ goalId: progressEvents.goalId, value: count() })
+        .from(progressEvents)
+        .where(and(eq(progressEvents.userId, userId), gte(progressEvents.occurredAt, since)))
+        .groupBy(progressEvents.goalId)
+    return new Map(rows.map((r) => [r.goalId, r.value]))
 }
 
 export async function listByGoal(goalId: string, opts: { limit: number }, db: Db = pg): Promise<ProgressEvent[]> {

@@ -67,6 +67,49 @@ export async function getDossier(userId: string, goalId: string, db: Db = pg): P
     )
 }
 
+/** What a goal card on the Goals page shows. */
+export interface GoalCard {
+    goal: Goal
+    status: StatusResult
+    milestoneProgress: { done: number; total: number }
+    nextStep: NextStep
+    lastProgressAt: Date | null
+    openBlockerCount: number
+}
+
+/** One card per goal, newest goal first. Reads each goal's dossier. */
+export async function listGoalCards(
+    userId: string,
+    opts: { lifecycle?: Goal['lifecycle'] } = {},
+    db: Db = pg,
+): Promise<GoalCard[]> {
+    const goals = await goalRepo.listByUser(userId, opts, db)
+    const cards: GoalCard[] = []
+    for (const goal of goals) {
+        const dossier = await getDossier(userId, goal.id, db)
+        cards.push({
+            goal: dossier.goal,
+            status: dossier.status,
+            milestoneProgress: dossier.milestoneProgress,
+            nextStep: dossier.nextStep,
+            lastProgressAt: dossier.recentProgress[0]?.occurredAt ?? null,
+            openBlockerCount: dossier.openBlockers.length,
+        })
+    }
+    return cards
+}
+
+/** The dossier plus completed todos, for the goal detail page. */
+export async function getGoalDetail(
+    userId: string,
+    goalId: string,
+    db: Db = pg,
+): Promise<GoalDossier & { doneTodos: Todo[] }> {
+    const dossier = await getDossier(userId, goalId, db)
+    const doneTodos = await todoRepo.listByGoal(dossier.goal.id, { status: 'done' }, db)
+    return { ...dossier, doneTodos }
+}
+
 /** Cheap version read for working-set cache checks. */
 export async function getDossierVersion(userId: string, goalId: string, db: Db = pg): Promise<number> {
     const version = await goalRepo.findVersion(userId, goalId, db)

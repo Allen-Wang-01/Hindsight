@@ -33,6 +33,7 @@ import { ConversationRunError, DomainValidationError, NotFoundError, SessionBusy
 import { generateTitle, needsReply } from '../services/sessionTitleService.js'
 import type { TitleClient } from '../services/sessionTitleService.js'
 import { createLogger } from '../utils/logger.js'
+import { paramOf, userIdOf } from './httpHelpers.js'
 
 const titleLog = createLogger('session-title')
 
@@ -62,16 +63,6 @@ export interface ConversationController {
     sendMessage: Handler
     streamRun: Handler
     cancelRun: Handler
-}
-
-function userIdOf(req: Request): string | null {
-    const { user } = req as Request & { user?: { userId?: unknown } }
-    return typeof user?.userId === 'string' ? user.userId : null
-}
-
-function paramOf(req: Request, name: string): string | null {
-    const value = req.params[name]
-    return typeof value === 'string' && value.length > 0 ? value : null
 }
 
 interface MessageBody {

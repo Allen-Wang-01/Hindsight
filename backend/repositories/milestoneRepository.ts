@@ -1,8 +1,8 @@
-// Scoped by goalId; callers verify goal ownership first.
+// Scoped by goalId; callers verify goal ownership first. Queries with ByUser in the name filter by the goal's owner.
 import { randomUUID } from 'node:crypto'
-import { and, asc, eq, max } from 'drizzle-orm'
+import { and, asc, eq, lte, max } from 'drizzle-orm'
 import { pg } from '../db/client.js'
-import { milestones, type Milestone, type NewMilestone } from '../db/schema/index.js'
+import { goals, milestones, type Milestone, type NewMilestone } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
 
 export type MilestonePatch = Partial<Pick<Milestone, 'title' | 'dueDate' | 'status' | 'completedAt' | 'position'>>
@@ -31,6 +31,28 @@ export async function listByGoal(goalId: string, db: Db = pg): Promise<Milestone
         .from(milestones)
         .where(eq(milestones.goalId, goalId))
         .orderBy(asc(milestones.position), asc(milestones.createdAt))
+}
+
+export interface MilestoneWithGoal {
+    milestone: Milestone
+    goal: { id: string; title: string }
+}
+
+/** Pending milestones of the user's active goals due by `dueBy`, overdue included; soonest first. */
+export async function listDueByUser(userId: string, opts: { dueBy: string }, db: Db = pg): Promise<MilestoneWithGoal[]> {
+    return db
+        .select({ milestone: milestones, goal: { id: goals.id, title: goals.title } })
+        .from(milestones)
+        .innerJoin(goals, eq(goals.id, milestones.goalId))
+        .where(
+            and(
+                eq(goals.userId, userId),
+                eq(goals.lifecycle, 'active'),
+                eq(milestones.status, 'pending'),
+                lte(milestones.dueDate, opts.dueBy),
+            ),
+        )
+        .orderBy(asc(milestones.dueDate), asc(goals.title), asc(milestones.position))
 }
 
 export async function update(

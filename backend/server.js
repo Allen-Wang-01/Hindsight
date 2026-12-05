@@ -8,6 +8,8 @@ import { env } from './config/env.js'
 import { checkDbConnection } from './db/client.js'
 import agentRouter from './routes/agent.js'
 import conversationRouter from './routes/conversations.js'
+import goalRouter from './routes/goals.js'
+import trackingRouter from './routes/tracking.js'
 import { installShutdownHandlers } from './lib/shutdown.js'
 dotenv.config();
 
@@ -31,6 +33,8 @@ app.use(express.json({ limit: '1mb' }));
 app.use('/api/auth', authRateLimiter, authRoutes);
 app.use('/api/agent', agentRouter)
 app.use('/api/conversations', conversationRouter)
+app.use('/api/goals', goalRouter)
+app.use('/api/tracking', trackingRouter)
 
 app.use((err, req, res, next) => {
     res.status(500).json({ message: "Internal Server Error" });

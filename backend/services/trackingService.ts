@@ -1,6 +1,7 @@
 import { pg } from '../db/client.js'
-import type { Blocker, ProgressEvent, Todo } from '../db/schema/index.js'
+import type { Blocker, Goal, ProgressEvent, Todo } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
+import { addDays, daysBetween, toUtcDateString, weekOf } from '../domain/dates.js'
 import { computeStatus, type StatusResult } from '../domain/goalStatus.js'
 import { now } from '../lib/clock.js'
 import * as activityRepo from '../repositories/activityRepository.js'
@@ -9,6 +10,7 @@ import * as goalRepo from '../repositories/goalRepository.js'
 import * as milestoneRepo from '../repositories/milestoneRepository.js'
 import * as progressRepo from '../repositories/progressEventRepository.js'
 import * as todoRepo from '../repositories/todoRepository.js'
+import { listGoalCards } from './dossierService.js'
 import { DomainValidationError, NotFoundError } from './errors.js'
 import { mutateGoal, sourceColumns, type ChangeDraft, type MutationOptions } from './goalMutation.js'
 import { optionalText, requireTitle } from './validate.js'
@@ -188,6 +190,56 @@ export async function getActivity(
     const goal = await requireGoal(userId, goalId, db)
     const limit = Math.min(Math.max(opts.limit ?? DEFAULT_ACTIVITY_LIMIT, 1), MAX_ACTIVITY_LIMIT)
     return activityRepo.listByGoal(goal.id, { limit, ...(opts.cursor ? { cursor: opts.cursor } : {}) }, db)
+}
+
+/** Days ahead the week overview looks for milestones. */
+export const UPCOMING_MILESTONE_DAYS = 14
+
+export interface WeekOverview {
+    weekStart: string
+    weekEnd: string
+    today: string
+    /** Open todos due this week or overdue, and todos completed this week. Undated todos are left out. */
+    todos: todoRepo.TodoWithGoal[]
+    /** Pending milestones overdue or due within UPCOMING_MILESTONE_DAYS. Negative daysUntilDue = overdue. */
+    upcomingMilestones: (milestoneRepo.MilestoneWithGoal & { daysUntilDue: number })[]
+    /** One row per active goal. */
+    goals: {
+        goal: Pick<Goal, 'id' | 'title' | 'type'>
+        status: StatusResult
+        milestoneProgress: { done: number; total: number }
+        progressThisWeek: number
+    }[]
+}
+
+/** The current UTC week (Monday to Sunday) across the user's active goals. */
+export async function getWeekOverview(userId: string, db: Db = pg): Promise<WeekOverview> {
+    const today = toUtcDateString(now())
+    const { start, end } = weekOf(today)
+    const weekStartAt = new Date(`${start}T00:00:00Z`)
+
+    const todos = await todoRepo.listDueByUser(userId, { dueBy: end, completedSince: weekStartAt }, db)
+    const milestones = await milestoneRepo.listDueByUser(
+        userId,
+        { dueBy: addDays(today, UPCOMING_MILESTONE_DAYS) },
+        db,
+    )
+    const counts = await progressRepo.countByUserSince(userId, weekStartAt, db)
+    const cards = await listGoalCards(userId, { lifecycle: 'active' }, db)
+
+    return {
+        weekStart: start,
+        weekEnd: end,
+        today,
+        todos,
+        upcomingMilestones: milestones.map((m) => ({ ...m, daysUntilDue: daysBetween(today, m.milestone.dueDate!) })),
+        goals: cards.map((card) => ({
+            goal: { id: card.goal.id, title: card.goal.title, type: card.goal.type },
+            status: card.status,
+            milestoneProgress: card.milestoneProgress,
+            progressThisWeek: counts.get(card.goal.id) ?? 0,
+        })),
+    }
 }
 
 export async function getStatus(userId: string, goalId: string, db: Db = pg): Promise<StatusResult> {

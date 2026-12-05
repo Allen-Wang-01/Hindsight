@@ -1,8 +1,8 @@
-// Scoped by goalId; callers verify goal ownership first.
+// Scoped by goalId; callers verify goal ownership first. Queries with ByUser in the name filter by the goal's owner.
 import { randomUUID } from 'node:crypto'
-import { and, asc, eq, max } from 'drizzle-orm'
+import { and, asc, eq, gte, isNotNull, lte, max, or } from 'drizzle-orm'
 import { pg } from '../db/client.js'
-import { todos, type NewTodo, type Todo, type TodoStatus } from '../db/schema/index.js'
+import { goals, todos, type NewTodo, type Todo, type TodoStatus } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
 
 export type TodoPatch = Partial<
@@ -35,6 +35,38 @@ export async function listByGoal(goalId: string, opts: { status?: TodoStatus } =
         .from(todos)
         .where(and(...conditions))
         .orderBy(asc(todos.position), asc(todos.createdAt))
+}
+
+export interface TodoWithGoal {
+    todo: Todo
+    goal: { id: string; title: string }
+}
+
+/**
+ * Across the user's active goals: open todos due by `dueBy` (overdue included), and todos
+ * with a due date completed since `completedSince`. Todos without a due date are left out.
+ */
+export async function listDueByUser(
+    userId: string,
+    opts: { dueBy: string; completedSince: Date },
+    db: Db = pg,
+): Promise<TodoWithGoal[]> {
+    return db
+        .select({ todo: todos, goal: { id: goals.id, title: goals.title } })
+        .from(todos)
+        .innerJoin(goals, eq(goals.id, todos.goalId))
+        .where(
+            and(
+                eq(goals.userId, userId),
+                eq(goals.lifecycle, 'active'),
+                isNotNull(todos.dueDate),
+                or(
+                    and(eq(todos.status, 'open'), lte(todos.dueDate, opts.dueBy)),
+                    and(eq(todos.status, 'done'), gte(todos.completedAt, opts.completedSince)),
+                ),
+            ),
+        )
+        .orderBy(asc(todos.dueDate), asc(goals.title), asc(todos.position))
 }
 
 export async function update(goalId: string, id: string, patch: TodoPatch, db: Db = pg): Promise<Todo | undefined> {
