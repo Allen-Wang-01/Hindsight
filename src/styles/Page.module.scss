@@ -14,6 +14,11 @@
     }
 }
 
+// For pages with a two-column layout.
+.wide {
+    max-width: 1080px;
+}
+
 .title {
     margin: 0 0 8px;
     font-family: t.$font-display;
