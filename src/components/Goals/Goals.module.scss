@@ -1,0 +1,588 @@
+@use '../../styles/token' as t;
+
+$breakpoint: 768px;
+
+// ---- Shared bits ----
+
+.emptyNote {
+    margin: 0;
+    color: t.$color-ink-mute;
+    font-size: 14px;
+}
+
+.emptyState {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 24px;
+    border: 1px dashed t.$color-border-strong;
+    border-radius: t.$radius-md;
+    color: t.$color-ink-soft;
+
+    p {
+        margin: 0;
+    }
+}
+
+.primaryButton {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 9px 16px;
+    border-radius: t.$radius-sm;
+    background: t.$color-accent;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+
+    &:hover {
+        background: t.$color-accent-deep;
+    }
+}
+
+.overdue {
+    color: t.$color-danger;
+}
+
+// ---- Tabs ----
+
+.tabs {
+    display: flex;
+    gap: 4px;
+    margin: 8px 0 20px;
+    border-bottom: 1px solid t.$color-border;
+    overflow-x: auto;
+}
+
+.tab {
+    padding: 8px 12px;
+    margin-bottom: -1px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: t.$color-ink-soft;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover {
+        color: t.$color-ink;
+    }
+}
+
+.tabActive {
+    border-bottom-color: t.$color-accent;
+    color: t.$color-ink;
+    font-weight: 500;
+}
+
+// ---- Status badge and type tag ----
+
+.badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.toneGood {
+    background: #e6efdc;
+    color: #4a6b2c;
+}
+
+.toneWarn {
+    background: #f6e7c8;
+    color: #8a5d12;
+}
+
+.toneBad {
+    background: #f4ddd4;
+    color: t.$color-danger;
+}
+
+.toneDone {
+    background: t.$color-accent-soft;
+    color: t.$color-accent-deep;
+}
+
+.toneMuted {
+    background: t.$color-surface-sunk;
+    color: t.$color-ink-mute;
+}
+
+.typeTag {
+    font-size: 12px;
+    color: t.$color-ink-mute;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+// ---- Progress bar ----
+
+.progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.progressTrack {
+    flex: 1;
+    height: 6px;
+    border-radius: 999px;
+    background: t.$color-surface-sunk;
+    overflow: hidden;
+}
+
+.progressFill {
+    height: 100%;
+    border-radius: 999px;
+    background: t.$color-accent;
+    transition: width 300ms t.$ease-soft;
+}
+
+.progressText {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: t.$color-ink-soft;
+}
+
+// ---- Goal cards ----
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 16px;
+
+    @media (max-width: $breakpoint) {
+        grid-template-columns: 1fr;
+    }
+}
+
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-md;
+    background: t.$color-surface;
+    box-shadow: t.$shadow-sm;
+    color: t.$color-ink;
+    text-decoration: none;
+    transition: box-shadow 200ms t.$ease-soft, border-color 200ms t.$ease-soft;
+
+    &:hover {
+        border-color: t.$color-border-strong;
+        box-shadow: t.$shadow-md;
+    }
+}
+
+.cardTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.cardTitle {
+    margin: 0;
+    font-family: t.$font-display;
+    font-size: 19px;
+    font-weight: 400;
+    line-height: 1.3;
+}
+
+.reason {
+    margin: 0;
+    font-size: 13px;
+    color: t.$color-ink-soft;
+}
+
+.cardLine {
+    margin: 0;
+    font-size: 14px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.lineLabel {
+    color: t.$color-ink-mute;
+}
+
+.cardMeta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    font-size: 12px;
+    color: t.$color-ink-mute;
+}
+
+.blockerMeta {
+    color: t.$color-danger;
+}
+
+// ---- Detail page ----
+
+.back {
+    display: inline-block;
+    margin-bottom: 12px;
+    color: t.$color-ink-soft;
+    font-size: 14px;
+    text-decoration: none;
+
+    &:hover {
+        color: t.$color-ink;
+    }
+}
+
+.detailHeader {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+
+    @media (max-width: $breakpoint) {
+        flex-direction: column;
+        gap: 12px;
+    }
+}
+
+.detailHeading {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+
+    .cardTop {
+        justify-content: flex-start;
+    }
+}
+
+.summary {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin: 20px 0 8px;
+    padding: 16px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-md;
+    background: t.$color-surface;
+}
+
+.facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0;
+
+    @media (max-width: $breakpoint) {
+        grid-template-columns: 1fr;
+    }
+
+    dt {
+        font-size: 12px;
+        color: t.$color-ink-mute;
+    }
+
+    dd {
+        margin: 2px 0 0;
+        font-size: 14px;
+    }
+}
+
+.sections {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+}
+
+.section {
+    min-width: 0;
+}
+
+.sectionTitle {
+    margin: 0 0 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: t.$color-ink-mute;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.about {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+
+    dt {
+        font-size: 12px;
+        color: t.$color-ink-mute;
+    }
+
+    dd {
+        margin: 2px 0 0;
+        line-height: 1.55;
+        white-space: pre-wrap;
+    }
+}
+
+// ---- Milestones ----
+
+.timeline {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.milestone {
+    position: relative;
+    display: flex;
+    gap: 12px;
+    padding-bottom: 14px;
+
+    // Connector line between dots.
+    &:not(:last-child)::before {
+        content: '';
+        position: absolute;
+        left: 5px;
+        top: 16px;
+        bottom: 0;
+        width: 2px;
+        background: t.$color-border;
+    }
+}
+
+.milestoneDot {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    margin-top: 4px;
+    border: 2px solid t.$color-border-strong;
+    border-radius: 50%;
+    box-sizing: border-box;
+    background: t.$color-canvas;
+}
+
+.milestoneDone .milestoneDot {
+    border-color: t.$color-accent;
+    background: t.$color-accent;
+}
+
+.milestoneBody {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.milestoneTitle {
+    font-size: 15px;
+}
+
+.milestoneDone .milestoneTitle {
+    color: t.$color-ink-soft;
+}
+
+.milestoneMeta {
+    font-size: 12px;
+    color: t.$color-ink-mute;
+}
+
+// ---- Todos ----
+
+.todos {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.todo + .todo {
+    border-top: 1px solid t.$color-border;
+}
+
+.todoLabel {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 2px;
+    cursor: pointer;
+}
+
+.checkbox {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    margin: 2px 0 0;
+    accent-color: t.$color-accent;
+    cursor: pointer;
+
+    &:disabled {
+        cursor: default;
+    }
+}
+
+.todoText {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.todoTitle {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+}
+
+.todoDone .todoTitle {
+    color: t.$color-ink-mute;
+    text-decoration: line-through;
+}
+
+.todoMeta {
+    font-size: 12px;
+    color: t.$color-ink-mute;
+}
+
+.doneTodos {
+    margin-top: 10px;
+
+    summary {
+        cursor: pointer;
+        font-size: 13px;
+        color: t.$color-ink-soft;
+    }
+}
+
+// ---- Blockers ----
+
+.blockers {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.blocker {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+    border-left: 3px solid t.$color-danger;
+    border-radius: 0 t.$radius-sm t.$radius-sm 0;
+    background: t.$color-surface;
+}
+
+.blockerTop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+}
+
+.blockerTitle {
+    font-size: 15px;
+}
+
+.repeat {
+    font-size: 12px;
+    font-weight: 500;
+    color: t.$color-danger;
+}
+
+.blockerText {
+    margin: 0;
+    font-size: 14px;
+    color: t.$color-ink-soft;
+}
+
+// ---- Activity ----
+
+.activities {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.activity {
+    display: flex;
+    gap: 12px;
+    padding: 10px 0;
+
+    & + & {
+        border-top: 1px solid t.$color-border;
+    }
+}
+
+.activityDot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    margin-top: 7px;
+    border-radius: 50%;
+    background: t.$color-border-strong;
+}
+
+.activityProgress .activityDot {
+    background: t.$color-accent;
+}
+
+.activityBody {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.activityText {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.activityKind {
+    font-weight: 500;
+}
+
+.activityMeta {
+    font-size: 12px;
+    color: t.$color-ink-mute;
+}
+
+.source {
+    color: t.$color-ink-mute;
+}
+
+.sourceLink {
+    color: t.$color-accent-deep;
+    text-decoration: none;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}
+
+.loadMore {
+    margin-top: 12px;
+    padding: 8px 14px;
+    border: 1px solid t.$color-border-strong;
+    border-radius: t.$radius-sm;
+    background: t.$color-surface;
+    color: t.$color-ink-soft;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+
+    &:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+}
