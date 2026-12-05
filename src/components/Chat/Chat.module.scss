@@ -1,0 +1,308 @@
+@use '../../styles/token' as t;
+
+$breakpoint: 768px;
+
+// ---- Messages ----
+
+.messages {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.user {
+    align-self: flex-end;
+    max-width: min(80%, 560px);
+    padding: 10px 14px;
+    border-radius: t.$radius-md t.$radius-md 4px t.$radius-md;
+    background: t.$color-accent-soft;
+    color: t.$color-ink;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+
+    @media (max-width: $breakpoint) {
+        max-width: 88%;
+    }
+}
+
+.assistant {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    color: t.$color-ink;
+}
+
+.turn {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.markdown {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+
+    p,
+    ul,
+    ol {
+        margin: 0 0 8px;
+    }
+
+    > :last-child {
+        margin-bottom: 0;
+    }
+
+    ul,
+    ol {
+        padding-left: 22px;
+    }
+
+    code {
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: t.$color-surface-sunk;
+        font-size: 0.92em;
+    }
+
+    pre {
+        overflow-x: auto;
+        padding: 10px 12px;
+        border-radius: t.$radius-sm;
+        background: t.$color-surface-sunk;
+
+        code {
+            padding: 0;
+            background: none;
+        }
+    }
+
+    table {
+        display: block;
+        overflow-x: auto;
+        border-collapse: collapse;
+    }
+
+    th,
+    td {
+        padding: 4px 10px;
+        border: 1px solid t.$color-border;
+    }
+}
+
+.note {
+    margin: 0;
+    font-size: 13px;
+    color: t.$color-ink-mute;
+}
+
+// ---- Tool call chips ----
+
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.chip {
+    display: inline-flex;
+    align-items: baseline;
+    max-width: 100%;
+    padding: 4px 10px;
+    border: 1px solid t.$color-border;
+    border-radius: 999px;
+    background: t.$color-surface;
+    color: t.$color-ink-soft;
+    font-size: 12.5px;
+    line-height: 1.4;
+    text-decoration: none;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.chipLink:hover {
+    border-color: t.$color-border-strong;
+    color: t.$color-ink;
+}
+
+.chipLabel {
+    font-weight: 500;
+}
+
+.chipDetail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.chipFailed {
+    border-color: rgba(184, 85, 58, 0.4);
+    color: t.$color-danger;
+}
+
+.chipError {
+    flex-shrink: 0;
+}
+
+.chipRunning {
+    border-style: dashed;
+}
+
+// ---- Thinking indicator ----
+
+.thinking {
+    display: flex;
+    gap: 4px;
+    padding: 6px 0;
+
+    span {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: t.$color-ink-mute;
+        animation: pulse 1.2s infinite ease-in-out;
+
+        &:nth-child(2) {
+            animation-delay: 0.15s;
+        }
+
+        &:nth-child(3) {
+            animation-delay: 0.3s;
+        }
+    }
+}
+
+@keyframes pulse {
+    0%,
+    80%,
+    100% {
+        opacity: 0.3;
+    }
+
+    40% {
+        opacity: 1;
+    }
+}
+
+// ---- Composer ----
+
+.composer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.composerBox {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 8px 8px 8px 14px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-lg;
+    background: t.$color-surface;
+    box-shadow: t.$shadow-sm;
+
+    &:focus-within {
+        border-color: t.$color-border-strong;
+        box-shadow: 0 0 0 3px t.$color-accent-glow;
+    }
+}
+
+.textarea {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 0;
+    border: none;
+    outline: none;
+    resize: none;
+    background: transparent;
+    color: t.$color-ink;
+    font: inherit;
+    font-size: 16px; // keeps iOS Safari from zooming on focus
+    line-height: 1.5;
+
+    &::placeholder {
+        color: t.$color-ink-mute;
+    }
+}
+
+%composerButton {
+    flex-shrink: 0;
+    padding: 8px 16px;
+    border-radius: t.$radius-md;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.sendButton {
+    @extend %composerButton;
+    border: 1px solid t.$color-accent;
+    background: t.$color-accent;
+    color: #fff;
+
+    &:hover:not(:disabled) {
+        background: t.$color-accent-deep;
+        border-color: t.$color-accent-deep;
+    }
+
+    &:disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+}
+
+.stopButton {
+    @extend %composerButton;
+    border: 1px solid t.$color-border-strong;
+    background: t.$color-surface;
+    color: t.$color-ink;
+
+    &:hover {
+        background: t.$color-surface-sunk;
+    }
+}
+
+// ---- Fault panel (dev only) ----
+
+.faultPanel {
+    font-size: 13px;
+}
+
+.faultToggle {
+    padding: 2px 0;
+    border: none;
+    background: none;
+    color: t.$color-danger;
+    font: inherit;
+    cursor: pointer;
+}
+
+.faultBody {
+    margin-top: 6px;
+    padding: 10px;
+    border: 1px dashed rgba(184, 85, 58, 0.5);
+    border-radius: t.$radius-sm;
+    background: t.$color-surface;
+}
+
+.faultInput {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    border: 1px solid t.$color-border;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 16px;
+}
+
+.faultHint,
+.faultError {
+    margin: 6px 0 0;
+    color: t.$color-ink-mute;
+}
+
+.faultError {
+    color: t.$color-danger;
+}

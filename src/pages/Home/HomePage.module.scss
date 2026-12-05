@@ -1,0 +1,90 @@
+@use '../../styles/token' as t;
+
+$breakpoint: 768px;
+
+.page {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 12vh 24px 48px;
+    box-sizing: border-box;
+    font-family: t.$font-body;
+    color: t.$color-ink;
+
+    @media (max-width: $breakpoint) {
+        padding: 32px 14px 32px;
+    }
+}
+
+.start {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.title {
+    margin: 0 0 8px;
+    font-family: t.$font-display;
+    font-size: 30px;
+    font-weight: 400;
+    text-align: center;
+
+    @media (max-width: $breakpoint) {
+        font-size: 24px;
+    }
+}
+
+.preload {
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px 4px 12px;
+    border-radius: 999px;
+    background: t.$color-accent-soft;
+    font-size: 13px;
+    color: t.$color-ink-soft;
+
+    strong {
+        color: t.$color-ink;
+        font-weight: 500;
+    }
+}
+
+.preloadRemove {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: t.$color-ink-soft;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover {
+        background: rgba(46, 31, 20, 0.08);
+    }
+}
+
+.feed {
+    margin-top: 48px;
+}
+
+.feedTitle {
+    margin: 0 0 12px;
+    font-size: 13px;
+    font-weight: 500;
+    color: t.$color-ink-mute;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.feedPlaceholder {
+    padding: 20px;
+    border: 1px dashed t.$color-border-strong;
+    border-radius: t.$radius-md;
+    color: t.$color-ink-soft;
+    font-size: 14px;
+    line-height: 1.5;
+}
