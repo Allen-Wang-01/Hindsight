@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SILENT_LOGGER } from '../../agent/loop.js'
+import type { AgentTraceExtra } from '../../agent/runTrace.js'
+import type { GoalChatManifest } from '../../services/conversationService.js'
 import { memoryChanges, sessions, type User } from '../../db/schema/index.js'
 import { resetClock, setClockForTests } from '../../lib/clock.js'
 import { createFakeAgentClient, requestText, type ScriptedTurn } from '../helpers/fakeAgentClient.js'
@@ -276,11 +278,16 @@ describe('sendMessage: trace', () => {
         ])
         const { sessionId } = await run
 
-        const rows = insertTraceMock.mock.calls.map(([row]) => row as Record<string, any>)
+        type TraceRow = {
+            callSite: string
+            toolCalls: Record<string, unknown>[]
+            extra: AgentTraceExtra & { manifest?: GoalChatManifest }
+        }
+        const rows = insertTraceMock.mock.calls.map(([row]) => row as TraceRow)
         expect(rows).toHaveLength(2)
         expect(rows.every((r) => r.callSite === 'goal_chat_turn' && r.extra.sessionId === sessionId)).toBe(true)
         expect(rows.filter((r) => r.extra.manifest !== undefined)).toHaveLength(1)
-        expect(rows[0]?.extra.manifest.preloaded.activeGoals.ids).toEqual([goal.id])
+        expect(rows[0]?.extra.manifest?.preloaded.activeGoals.ids).toEqual([goal.id])
         expect(rows[0]?.extra.fetched).toEqual([{ tool: 'get_goal_dossier', goalId: goal.id, version: 1 }])
         expect(rows[0]?.toolCalls[0]).not.toHaveProperty('output')
         expect(rows[0]?.toolCalls[0]).not.toHaveProperty('goal')

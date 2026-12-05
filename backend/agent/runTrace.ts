@@ -151,7 +151,7 @@ export function createRunTracer(meta: RunTracerMeta): RunTracer {
 
     /** Tool calls as the trace stores them: summaries, without full results. */
     function traceToolCalls(turn: TurnRecord) {
-        return turn.toolCalls.map(({ output: _output, goal: _goal, ...summary }) => summary)
+        return turn.toolCalls.map(({ output, goal, ...summary }) => summary)
     }
 
     function fetchedBy(turn: TurnRecord): AgentTraceExtra['fetched'] {

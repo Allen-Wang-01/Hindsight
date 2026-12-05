@@ -53,8 +53,10 @@ async function call(name: string, args: Record<string, unknown>, context = ctx()
 }
 
 // Results are plain JSON objects; this reads them without casting at every call site.
-function res(outcome: { result: unknown }): Record<string, any> {
-    return outcome.result as Record<string, any>
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose on purpose: tests reach into many result shapes
+type Json = Record<string, any>
+function res(outcome: { result: unknown }): Json {
+    return outcome.result as Json
 }
 
 async function newGoal(title = 'JLPT N3') {
