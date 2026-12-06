@@ -45,7 +45,10 @@ afterEach(() => {
 })
 
 function fakeText(output: string) {
-    const create = vi.fn(async (_body: { input: string }) => ({ output_text: output, usage: null }))
+    const create = vi.fn<(body: { input: string }) => Promise<{ output_text: string; usage: null }>>(async () => ({
+        output_text: output,
+        usage: null,
+    }))
     return { client: { responses: { create } }, create }
 }
 
