@@ -19,6 +19,13 @@ const SIGNALS = ['SIGTERM', 'SIGINT'] as const
 
 let shuttingDown = false
 
+/** Extra steps run after the agent runs are aborted, e.g. stopping memory upkeep. */
+const extraSteps: (() => Promise<void>)[] = []
+
+export function registerShutdownStep(step: () => Promise<void>): void {
+    extraSteps.push(step)
+}
+
 export function installShutdownHandlers(server: Server): void {
     for (const signal of SIGNALS) {
         process.on(signal, () => {
@@ -47,6 +54,7 @@ async function handleSignal(signal: string, server: Server): Promise<void> {
         const serverClosed = closeServer(server)
 
         await abortAllRuns()
+        for (const step of extraSteps) await step()
         server.closeIdleConnections?.()
 
         await serverClosed

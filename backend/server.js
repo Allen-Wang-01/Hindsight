@@ -11,7 +11,8 @@ import conversationRouter from './routes/conversations.js'
 import goalRouter from './routes/goals.js'
 import trackingRouter from './routes/tracking.js'
 import proposalRouter from './routes/proposals.js'
-import { installShutdownHandlers } from './lib/shutdown.js'
+import { installShutdownHandlers, registerShutdownStep } from './lib/shutdown.js'
+import { memoryUpkeepEnabled, startMemoryUpkeep } from './services/memoryUpkeep.js'
 dotenv.config();
 
 const app = express();
@@ -53,3 +54,7 @@ const server = app.listen(PORT, async () => {
 });
 
 installShutdownHandlers(server);
+
+if (memoryUpkeepEnabled()) {
+    registerShutdownStep(startMemoryUpkeep())
+}

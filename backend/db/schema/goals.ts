@@ -41,6 +41,8 @@ export const goals = pgTable(
         version: integer('version').notNull().default(1),
         // Rolling summary of the progress events whose summarized_at is set.
         progressSummary: text('progress_summary'),
+        // Real time of the last memory upkeep pass; the goal needs another when updated_at is later.
+        consolidatedAt: timestamp('consolidated_at', { withTimezone: true }),
         completedAt: timestamp('completed_at', { withTimezone: true }),
         archivedAt: timestamp('archived_at', { withTimezone: true }),
         // Exception: goals.created_at is business time, set from now() by goalService.

@@ -6,6 +6,7 @@ import { DomainValidationError } from '../services/errors.js'
 import * as proposals from '../services/proposalService.js'
 import { paramOf, requireUserId, sendServiceError } from './httpHelpers.js'
 import { proposalView } from './proposalView.js'
+import { memoryJobs } from '../services/memoryUpkeep.js'
 
 export interface ProposalControllerDeps {
     db?: Db
@@ -53,6 +54,7 @@ export function createProposalController(deps: ProposalControllerDeps = {}): Pro
         confirm: (req, res) =>
             resolve(req, res, async (userId, proposalId) => {
                 const result = await proposals.apply(userId, proposalId, { via: 'card', ...(db ? { db } : {}) })
+                if (result.outcome === 'applied') memoryJobs.goalsChanged(userId, [result.proposal.goalId])
                 return { proposal: proposalView(result.proposal), outcome: result.outcome, version: result.version ?? null }
             }),
 

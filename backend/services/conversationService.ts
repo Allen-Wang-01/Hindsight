@@ -22,6 +22,8 @@ import type {
 import { createRunTracer } from '../agent/runTrace.js'
 import { buildGoalChatSpec } from '../agent/specs/goalChat.js'
 import { createGoalHandlers } from '../agent/tools/goalHandlers.js'
+import { isMemoryWrite } from '../agent/toolEffects.js'
+import { memoryJobs, type MemoryJobs } from './memoryUpkeep.js'
 import { now } from '../lib/clock.js'
 import * as goalRepo from '../repositories/goalRepository.js'
 import * as messageRepo from '../repositories/messageRepository.js'
@@ -43,6 +45,8 @@ export interface SendMessageOptions {
     trace?: boolean
     /** Recorded on trace rows to tell entry points apart. */
     origin?: string
+    /** Memory upkeep to notify after the reply is saved; defaults to the BullMQ queues. */
+    jobs?: MemoryJobs
 }
 
 /** What the run was given before it started; written to the first trace row. */
@@ -285,6 +289,13 @@ async function runInSession(
         const workingSet = await updatedWorkingSet(userId, refreshed.entries, turns, db)
         await sessionRepo.updateWorkingSet(session.id, workingSet, db)
         await sessionRepo.touch(session.id, now(), db)
+
+        const jobs = opts.jobs ?? memoryJobs
+        const written = turns
+            .flatMap((t) => t.toolCalls)
+            .filter((c) => c.goal && isMemoryWrite(c.name, c.ok, c.output))
+            .map((c) => c.goal!.goalId)
+        if (written.length > 0) jobs.goalsChanged(userId, written)
     }
 
     let result: AgentRunResult

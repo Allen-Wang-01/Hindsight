@@ -23,7 +23,10 @@ export interface GoalDossier {
     milestoneProgress: { done: number; total: number }
     openTodos: Todo[]
     openBlockers: Blocker[]
+    /** Not yet folded into goal.progressSummary, newest first, up to RECENT_PROGRESS_LIMIT. */
     recentProgress: ProgressEvent[]
+    /** Latest progress of any kind, summarized or not. */
+    lastProgressAt: Date | null
     nextStep: NextStep
 }
 
@@ -45,9 +48,8 @@ export async function getDossier(userId: string, goalId: string, db: Db = pg): P
             const milestones = await milestoneRepo.listByGoal(goal.id, tx)
             const openTodos = await todoRepo.listByGoal(goal.id, { status: 'open' }, tx)
             const openBlockers = await blockerRepo.listByGoal(goal.id, { status: 'open' }, tx)
-            const recentProgress = await progressRepo.listByGoal(goal.id, { limit: RECENT_PROGRESS_LIMIT }, tx)
-
-            const lastProgressAt = recentProgress[0]?.occurredAt ?? null
+            const recentProgress = await progressRepo.listUnsummarized(goal.id, { limit: RECENT_PROGRESS_LIMIT }, tx)
+            const lastProgressAt = await progressRepo.lastOccurredAt(goal.id, tx)
             return {
                 goal,
                 version: goal.version,
@@ -60,6 +62,7 @@ export async function getDossier(userId: string, goalId: string, db: Db = pg): P
                 openTodos,
                 openBlockers,
                 recentProgress,
+                lastProgressAt,
                 nextStep: pickNextStep(openTodos, milestones),
             }
         },
@@ -92,7 +95,7 @@ export async function listGoalCards(
             status: dossier.status,
             milestoneProgress: dossier.milestoneProgress,
             nextStep: dossier.nextStep,
-            lastProgressAt: dossier.recentProgress[0]?.occurredAt ?? null,
+            lastProgressAt: dossier.lastProgressAt,
             openBlockerCount: dossier.openBlockers.length,
         })
     }

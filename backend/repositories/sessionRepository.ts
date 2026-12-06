@@ -94,6 +94,37 @@ export async function listTitles(userId: string, ids: string[], db: Db = pg): Pr
     return new Map(rows.map((r) => [r.id, r.title]))
 }
 
+export async function setSummary(sessionId: string, summary: string, summarizedAt: Date, db: Db = pg): Promise<void> {
+    await db.update(sessions).set({ summary, summarizedAt }).where(eq(sessions.id, sessionId))
+}
+
+export interface SessionRef {
+    id: string
+    userId: string
+}
+
+/** Idle sessions of any user with messages newer than their summary, oldest first. Skips running ones. */
+export async function listNeedingSummary(idleBefore: Date, limit: number, db: Db = pg): Promise<SessionRef[]> {
+    return db
+        .select({ id: sessions.id, userId: sessions.userId })
+        .from(sessions)
+        .where(
+            and(
+                isNotNull(sessions.lastMessageAt),
+                lt(sessions.lastMessageAt, idleBefore),
+                isNull(sessions.activeRunId),
+                or(isNull(sessions.summarizedAt), lt(sessions.summarizedAt, sessions.lastMessageAt)),
+            ),
+        )
+        .orderBy(sessions.lastMessageAt)
+        .limit(limit)
+}
+
+/** Marks the session summarized as of `at`, keeping the summary it has. */
+export async function markSummarized(sessionId: string, at: Date, db: Db = pg): Promise<void> {
+    await db.update(sessions).set({ summarizedAt: at }).where(eq(sessions.id, sessionId))
+}
+
 /** A lock older than this is treated as left behind by a crashed process. */
 export const RUN_LOCK_TTL_MINUTES = 10
 

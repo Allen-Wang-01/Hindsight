@@ -7,6 +7,11 @@ function day(d: Date): string {
     return toUtcDateString(d)
 }
 
+/** Caps that keep a dossier's size bounded however long the goal runs. */
+export const DOSSIER_OPEN_TODOS_LIMIT = 25
+export const DOSSIER_OPEN_BLOCKERS_LIMIT = 10
+export const DOSSIER_DONE_MILESTONES_LIMIT = 5
+
 function plural(n: number, word: string): string {
     return `${n} ${word}${n === 1 ? '' : 's'}`
 }
@@ -52,7 +57,12 @@ export function renderDossier(dossier: GoalDossier): string {
     lines.push('')
     lines.push(`Milestones (${milestoneProgress.done}/${milestoneProgress.total} done):`)
     if (milestones.length === 0) lines.push('  (none)')
-    for (const m of milestones) {
+    // Every pending milestone, and only the latest completed ones.
+    const completed = milestones.filter((m) => m.status === 'done')
+    const hidden = completed.slice(0, Math.max(0, completed.length - DOSSIER_DONE_MILESTONES_LIMIT))
+    const hiddenDone = new Set(hidden.map((m) => m.id))
+    if (hiddenDone.size > 0) lines.push(`  (${plural(hiddenDone.size, 'earlier completed milestone')} not listed)`)
+    for (const m of milestones.filter((x) => !hiddenDone.has(x.id))) {
         const done = m.status === 'done'
         const when = done && m.completedAt ? ` · done ${day(m.completedAt)}` : m.dueDate ? ` · due ${m.dueDate}` : ''
         lines.push(`  [${done ? 'x' : ' '}] ${m.id} "${m.title}"${when}`)
@@ -60,16 +70,19 @@ export function renderDossier(dossier: GoalDossier): string {
 
     lines.push(`Open todos (${openTodos.length}):`)
     if (openTodos.length === 0) lines.push('  (none)')
-    for (const td of openTodos) {
+    for (const td of openTodos.slice(0, DOSSIER_OPEN_TODOS_LIMIT)) {
         const parts = [`  - ${td.id} "${td.title}"`]
         if (td.dueDate) parts.push(`due ${td.dueDate}`)
         if (td.milestoneId) parts.push(`milestone ${td.milestoneId}`)
         lines.push(parts.join(' · '))
     }
+    if (openTodos.length > DOSSIER_OPEN_TODOS_LIMIT) {
+        lines.push(`  ...and ${openTodos.length - DOSSIER_OPEN_TODOS_LIMIT} more`)
+    }
 
     lines.push(`Open blockers (${openBlockers.length}):`)
     if (openBlockers.length === 0) lines.push('  (none)')
-    for (const b of openBlockers) {
+    for (const b of openBlockers.slice(0, DOSSIER_OPEN_BLOCKERS_LIMIT)) {
         const seen =
             b.occurrenceCount > 1
                 ? `reported ${plural(b.occurrenceCount, 'time')}, first ${day(b.firstSeenAt)}, last ${day(b.lastSeenAt)}`
@@ -77,6 +90,14 @@ export function renderDossier(dossier: GoalDossier): string {
         lines.push(`  - ${b.id} "${b.title}" · ${seen}${b.description ? ` · ${b.description}` : ''}`)
     }
 
+    if (openBlockers.length > DOSSIER_OPEN_BLOCKERS_LIMIT) {
+        lines.push(`  ...and ${openBlockers.length - DOSSIER_OPEN_BLOCKERS_LIMIT} more`)
+    }
+
+    if (goal.progressSummary) {
+        lines.push('Earlier progress (summary):')
+        lines.push(`  ${goal.progressSummary.replace(/\n+/g, ' ')}`)
+    }
     lines.push(`Recent progress (latest first, up to ${recentProgress.length}):`)
     if (recentProgress.length === 0) lines.push('  (none)')
     for (const e of recentProgress) {

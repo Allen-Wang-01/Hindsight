@@ -8,6 +8,7 @@ import { getGoalMemory, listMemoryChanges } from '../services/memoryService.js'
 import { completeTodo, getActivity, reopenTodo } from '../services/trackingService.js'
 import { paramOf, requireUserId, sendServiceError } from './httpHelpers.js'
 import { proposalView } from './proposalView.js'
+import { memoryJobs } from '../services/memoryUpkeep.js'
 
 export interface GoalControllerDeps {
     db?: Db
@@ -168,6 +169,7 @@ export function createGoalController(deps: GoalControllerDeps = {}): GoalControl
                     status === 'done'
                         ? await completeTodo(userId, goalId, todoId, { db })
                         : await reopenTodo(userId, goalId, todoId, { db })
+                memoryJobs.goalsChanged(userId, [goalId])
                 res.json({ todo })
             } catch (err) {
                 if (!sendServiceError(res, err)) throw err

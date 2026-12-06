@@ -1,0 +1,1 @@
+ALTER TABLE "goals" ADD COLUMN "consolidated_at" timestamp with time zone;

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, isNull, or, sql } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { goals, type Goal, type GoalLifecycle, type NewGoal } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
@@ -17,6 +17,7 @@ export type GoalPatch = Partial<
         | 'typeData'
         | 'completedAt'
         | 'archivedAt'
+        | 'progressSummary'
     >
 >
 
@@ -78,6 +79,29 @@ export async function bumpVersion(goalId: string, db: Db = pg): Promise<number> 
         .returning({ version: goals.version })
     if (!row) throw new Error(`Goal not found: ${goalId}`)
     return row.version
+}
+
+export interface GoalRef {
+    id: string
+    userId: string
+}
+
+/** Goals of any user changed since their last upkeep pass, oldest change first. */
+export async function listNeedingConsolidation(limit: number, db: Db = pg): Promise<GoalRef[]> {
+    return db
+        .select({ id: goals.id, userId: goals.userId })
+        .from(goals)
+        .where(or(isNull(goals.consolidatedAt), gt(goals.updatedAt, goals.consolidatedAt)))
+        .orderBy(asc(goals.updatedAt))
+        .limit(limit)
+}
+
+/** Records an upkeep pass without touching updated_at. */
+export async function markConsolidated(goalId: string, at: Date, db: Db = pg): Promise<void> {
+    await db
+        .update(goals)
+        .set({ consolidatedAt: at, updatedAt: sql`${goals.updatedAt}` })
+        .where(eq(goals.id, goalId))
 }
 
 export async function findVersion(userId: string, goalId: string, db: Db = pg): Promise<number | undefined> {

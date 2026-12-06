@@ -191,6 +191,28 @@ describe('sendMessage: a full turn', () => {
         expect(assistant?.toolCalls[0]).toMatchObject({ goalId: goal.id, goalVersion: null })
     })
 
+    it('schedules upkeep for goals written to, not ones only read', async () => {
+        const written = await goals.createGoal(user.id, { type: 'project', title: 'Ship v1' }, { db: t.db })
+        const read = await goals.createGoal(user.id, { type: 'project', title: 'Read only' }, { db: t.db })
+        const jobs = { goalsChanged: vi.fn() }
+        const { run } = send(
+            null,
+            'I wrote the README',
+            [
+                {
+                    calls: [
+                        { name: 'get_goal_dossier', args: { goal_id: read.id } },
+                        { name: 'record_progress', args: { goal_id: written.id, summary: 'Wrote the README' } },
+                    ],
+                },
+                { text: 'Recorded.' },
+            ],
+            { jobs },
+        )
+        await run
+        expect(jobs.goalsChanged).toHaveBeenCalledWith(user.id, [written.id])
+    })
+
     it('preloads goals into a new session and rejects an unknown one before creating anything', async () => {
         const goal = await goals.createGoal(user.id, { type: 'project', title: 'Ship v1' }, { db: t.db })
         const { fake, run } = send(null, 'Let us talk about this one', [{ text: 'Sure.' }], {
