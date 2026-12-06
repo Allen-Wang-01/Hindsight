@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest'
+import { describeToolCall, toolLabel } from '../../agent/toolDisplay.js'
+
+function call(name: string, args: unknown, result: unknown, ok = true, errorCode: string | null = null) {
+    return describeToolCall({ name, arguments: args, result, ok, errorCode })
+}
+
+describe('describeToolCall', () => {
+    it('summarises writes from their arguments and results', () => {
+        expect(call('record_progress', { goal_id: 'g1', summary: 'Studied 2h', occurred_at: '2026-12-01' }, {})).toEqual({
+            label: 'Recorded progress',
+            target: 'Studied 2h',
+            fields: [{ label: 'Date', value: '2026-12-01' }],
+            error: null,
+        })
+        expect(
+            call(
+                'create_goal',
+                { type: 'learning', title: 'JLPT N3', due_date: '2027-07-05', milestones: [{}], todos: [{}, {}] },
+                { goal_id: 'g1' },
+            ),
+        ).toMatchObject({
+            label: 'Created goal',
+            target: 'JLPT N3',
+            fields: [
+                { label: 'Type', value: 'learning' },
+                { label: 'Due date', value: '2027-07-05' },
+                { label: 'Plan', value: '1 milestone, 2 todos' },
+            ],
+        })
+        expect(call('set_todo_status', { status: 'done' }, { todo: { title: 'Kanji' } })).toMatchObject({
+            label: 'Checked off todo',
+            target: 'Kanji',
+        })
+    })
+
+    it('reads the goal title from a dossier', () => {
+        const result = { goal_id: 'g1', version: 3, dossier: 'Goal g1 (version 3) · learning · "JLPT N3"\nStatus: in_progress' }
+        expect(call('get_goal_dossier', { goal_id: 'g1' }, result)).toMatchObject({
+            label: 'Read goal',
+            target: 'JLPT N3',
+            fields: [{ label: 'Version', value: '3' }],
+        })
+    })
+
+    it('shows what waits for confirmation and what was applied at once', () => {
+        const result = {
+            goal_id: 'g1',
+            goal: { title: 'JLPT N3' },
+            pending_confirmation: { proposal_id: 'p1', changes: ['due date: none → 2027-12-01'] },
+        }
+        expect(call('update_goal', { goal_id: 'g1', baseline: 'N4', due_date: '2027-12-01' }, result)).toEqual({
+            label: 'Updated goal',
+            target: 'JLPT N3',
+            fields: [
+                { label: 'Baseline', value: 'N4' },
+                { label: 'Waiting for confirmation', value: 'due date: none → 2027-12-01' },
+            ],
+            error: null,
+        })
+        expect(
+            call('set_goal_lifecycle', { action: 'archive' }, { goal_id: 'g1', pending_confirmation: { changes: ['archive the goal'] } }),
+        ).toMatchObject({ label: 'Proposed archiving the goal' })
+        expect(call('resolve_proposal', {}, { outcome: 'stale', changes: ['mark the goal completed'] }).fields).toEqual([
+            { label: 'Changes', value: 'mark the goal completed' },
+            { label: 'Why', value: 'The goal changed after it was proposed' },
+        ])
+    })
+
+    it('explains failures in plain words', () => {
+        const notActive = { error: { code: 'invalid_argument', reason: 'goal_not_active', message: 'Goal is completed' } }
+        expect(call('add_todo', { title: 'More' }, notActive, false, 'invalid_argument')).toEqual({
+            label: 'Added todo',
+            target: 'More',
+            fields: [],
+            error: 'The goal is no longer active',
+        })
+        const missing = { error: { code: 'not_found', message: 'milestone not found: m1' } }
+        expect(call('complete_milestone', {}, missing, false, 'not_found').error).toBe('The milestone was not found')
+        expect(call('record_progress', {}, { error: { code: 'timeout' } }, false, 'timeout').error).toBe(
+            'It took too long and was stopped',
+        )
+    })
+
+    it('falls back to the tool name for unknown tools', () => {
+        expect(toolLabel('search_records')).toBe('search_records')
+        expect(call('search_records', {}, {})).toMatchObject({ label: 'search_records', fields: [] })
+    })
+})

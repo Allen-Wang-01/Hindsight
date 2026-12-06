@@ -9,6 +9,23 @@ export interface ConversationSummary {
     createdAt: string
 }
 
+/** A tool call summarised by the server for display. */
+export interface ToolDisplay {
+    label: string
+    target: string | null
+    fields: { label: string; value: string }[]
+    error: string | null
+}
+
+/** A dossier a reply had loaded. */
+export interface LoadedGoal {
+    goalId: string
+    title: string
+    version: number
+    /** working_set: already in the conversation; read: read during this reply. */
+    how: 'working_set' | 'read'
+}
+
 export interface MessageToolCall {
     turn: number
     seq: number
@@ -21,6 +38,8 @@ export interface MessageToolCall {
     proposalId: string | null
     /** The call changed a goal right away. */
     memoryWrite: boolean
+    durationMs: number
+    display: ToolDisplay
 }
 
 export interface ConversationMessage {
@@ -30,6 +49,8 @@ export interface ConversationMessage {
     runId: string | null
     turns: { turn: number; text: string }[] | null
     stopReason: string | null
+    /** Assistant messages: the goal dossiers the reply had. */
+    loadedGoals: LoadedGoal[]
     occurredAt: string
     toolCalls: MessageToolCall[]
 }

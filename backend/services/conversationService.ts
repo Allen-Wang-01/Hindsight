@@ -1,7 +1,7 @@
 // Goal chat conversations: one user message is one agent run, with history, goals and dossiers as context.
 import { randomUUID } from 'node:crypto'
 import { pg } from '../db/client.js'
-import type { MessageTurn, Session, WorkingSetEntry } from '../db/schema/index.js'
+import type { LoadedGoal, MessageTurn, Session, WorkingSetEntry } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
 import { loadActiveGoals } from '../agent/context/activeGoals.js'
 import { loadProposals } from '../agent/context/proposals.js'
@@ -23,6 +23,7 @@ import { createRunTracer } from '../agent/runTrace.js'
 import { buildGoalChatSpec } from '../agent/specs/goalChat.js'
 import { createGoalHandlers } from '../agent/tools/goalHandlers.js'
 import { now } from '../lib/clock.js'
+import * as goalRepo from '../repositories/goalRepository.js'
 import * as messageRepo from '../repositories/messageRepository.js'
 import * as sessionRepo from '../repositories/sessionRepository.js'
 import { getDossier } from './dossierService.js'
@@ -275,6 +276,7 @@ async function runInSession(
                 runId,
                 turns: savedTurns,
                 stopReason,
+                loadedGoals: await loadedGoals(userId, refreshed.entries, turns, db),
                 occurredAt: now(),
             },
             toolCallRows(turns, callTimes),
@@ -309,6 +311,26 @@ async function runInSession(
     const cutOff = result.stopReason === 'aborted' ? cutOffTurn(streaming) : null
     await finish(result.turns, result.finalText, result.stopReason, cutOff)
     return { sessionId: session.id, runId, result, manifest }
+}
+
+/** The dossiers the reply had: the working set it started with, then those it read (latest version wins). */
+async function loadedGoals(
+    userId: string,
+    workingSet: WorkingSetEntry[],
+    turns: TurnRecord[],
+    db: Db,
+): Promise<LoadedGoal[]> {
+    const loaded = new Map<string, { version: number; how: LoadedGoal['how'] }>()
+    for (const entry of workingSet) loaded.set(entry.goalId, { version: entry.version, how: 'working_set' })
+    for (const call of turns.flatMap((t) => t.toolCalls)) {
+        if (call.goal?.version !== undefined) loaded.set(call.goal.goalId, { version: call.goal.version, how: 'read' })
+    }
+    if (loaded.size === 0) return []
+    const titles = new Map((await goalRepo.listByUser(userId, {}, db)).map((g) => [g.id, g.title]))
+    return [...loaded].flatMap(([goalId, v]) => {
+        const title = titles.get(goalId)
+        return title === undefined ? [] : [{ goalId, title, ...v }]
+    })
 }
 
 /** The unfinished turn's narration, if any was streamed. */

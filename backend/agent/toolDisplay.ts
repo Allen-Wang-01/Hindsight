@@ -1,0 +1,251 @@
+// Readable summaries of goal chat tool calls for the conversation view. The user never sees raw JSON.
+
+export interface ToolDisplayField {
+    label: string
+    value: string
+}
+
+export interface ToolDisplay {
+    /** The action, e.g. "Recorded progress". */
+    label: string
+    /** What it acted on, e.g. a goal or todo title. */
+    target: string | null
+    fields: ToolDisplayField[]
+    /** Why the call failed, in plain words. */
+    error: string | null
+}
+
+export interface DescribableCall {
+    name: string
+    arguments: unknown
+    result: unknown
+    ok: boolean
+    errorCode: string | null
+}
+
+type Json = Record<string, unknown>
+
+const LABELS: Record<string, string> = {
+    get_goal_dossier: 'Read goal',
+    create_goal: 'Created goal',
+    update_goal: 'Updated goal',
+    set_goal_lifecycle: 'Changed goal status',
+    add_milestone: 'Added milestone',
+    update_milestone: 'Updated milestone',
+    complete_milestone: 'Completed milestone',
+    add_todo: 'Added todo',
+    update_todo: 'Updated todo',
+    set_todo_status: 'Changed todo',
+    record_progress: 'Recorded progress',
+    correct_progress: 'Corrected progress',
+    report_blocker: 'Noted blocker',
+    resolve_blocker: 'Resolved blocker',
+    resolve_proposal: 'Answered a proposal',
+}
+
+/** The label shown while a tool is still running. */
+export function toolLabel(name: string): string {
+    return LABELS[name] ?? name
+}
+
+const REASONS: Record<string, string> = {
+    invalid_title: 'The title was empty or too long',
+    invalid_date: 'The date was not valid',
+    invalid_type: 'The goal type was not valid',
+    goal_not_active: 'The goal is no longer active',
+    goal_already_archived: 'The goal is already archived',
+    goal_already_active: 'The goal is already active',
+    todo_not_open: 'The todo is not open',
+    invalid_reference: 'It pointed at something that does not exist',
+    proposal_not_pending: 'The proposal was already answered',
+    proposal_expired: 'The proposal had expired',
+    proposal_same_run: 'A change needs your confirmation in a later message',
+    not_correctable: 'Only recorded progress can be corrected',
+}
+
+const ERRORS: Record<string, string> = {
+    not_found: 'It was not found',
+    invalid_argument: 'The request was not valid',
+    timeout: 'It took too long and was stopped',
+    internal: 'Something went wrong on the server',
+    duplicate_call: 'The same call was already made, so it was skipped',
+}
+
+function obj(value: unknown): Json {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {}
+}
+
+function str(value: unknown): string | null {
+    return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+function dateText(value: unknown): string {
+    if (value === null) return 'none'
+    const s = str(value)
+    if (!s) return 'none'
+    return /^\d{4}-\d{2}-\d{2}T/.test(s) ? s.slice(0, 10) : s
+}
+
+function errorText(call: DescribableCall): string {
+    const error = obj(obj(call.result).error)
+    const reason = str(error.reason)
+    if (reason && REASONS[reason]) return REASONS[reason]
+    if (call.errorCode === 'not_found') {
+        const entity = str(error.message)?.split(' not found')[0]
+        return entity ? `The ${entity.replace('_', ' ')} was not found` : ERRORS.not_found!
+    }
+    return ERRORS[call.errorCode ?? ''] ?? 'The call failed'
+}
+
+/** Field rows for the argument keys present, in order. */
+function argFields(args: Json, rows: [key: string, label: string, kind?: 'date'][]): ToolDisplayField[] {
+    const out: ToolDisplayField[] = []
+    for (const [key, label, kind] of rows) {
+        if (!(key in args)) continue
+        const value = args[key]
+        out.push({ label, value: kind === 'date' ? dateText(value) : (str(value) ?? 'none') })
+    }
+    return out
+}
+
+function pendingFields(result: Json): ToolDisplayField[] {
+    const pending = obj(result.pending_confirmation)
+    const changes = Array.isArray(pending.changes) ? pending.changes.filter((c): c is string => typeof c === 'string') : []
+    return changes.length > 0 ? [{ label: 'Waiting for confirmation', value: changes.join('; ') }] : []
+}
+
+/** The goal title from a rendered dossier's first line: Goal <id> (version n) · type · "title". */
+function dossierTitle(result: Json): string | null {
+    const first = str(result.dossier)?.split('\n')[0] ?? ''
+    const match = /· "(.*)"$/.exec(first)
+    return match?.[1] ?? null
+}
+
+function describe(call: DescribableCall): Omit<ToolDisplay, 'error'> {
+    const args = obj(call.arguments)
+    const result = obj(call.result)
+    const correction = args.correction === true
+
+    switch (call.name) {
+        case 'get_goal_dossier':
+            return {
+                label: 'Read goal',
+                target: dossierTitle(result),
+                fields: typeof result.version === 'number' ? [{ label: 'Version', value: String(result.version) }] : [],
+            }
+        case 'create_goal': {
+            const milestones = Array.isArray(args.milestones) ? args.milestones.length : 0
+            const todos = Array.isArray(args.todos) ? args.todos.length : 0
+            return {
+                label: 'Created goal',
+                target: str(args.title),
+                fields: [
+                    ...argFields(args, [['type', 'Type'], ['due_date', 'Due date', 'date']]),
+                    { label: 'Plan', value: `${milestones} milestone${milestones === 1 ? '' : 's'}, ${todos} todo${todos === 1 ? '' : 's'}` },
+                ],
+            }
+        }
+        case 'update_goal': {
+            const applied = 'goal' in result
+            return {
+                label: correction ? 'Corrected goal' : applied ? 'Updated goal' : 'Proposed a goal change',
+                target: str(obj(result.goal).title),
+                fields: [
+                    ...(applied
+                        ? argFields(args, [
+                              ['description', 'Description'],
+                              ['motivation', 'Motivation'],
+                              ['baseline', 'Baseline'],
+                          ])
+                        : []),
+                    ...pendingFields(result),
+                ],
+            }
+        }
+        case 'set_goal_lifecycle': {
+            const action = str(args.action)
+            const label =
+                action === 'reopen' ? 'Reopened goal' : action === 'complete' ? 'Proposed completing the goal' : 'Proposed archiving the goal'
+            return { label, target: str(obj(result.goal).title), fields: pendingFields(result) }
+        }
+        case 'add_milestone':
+            return {
+                label: 'Added milestone',
+                target: str(args.title),
+                fields: argFields(args, [['due_date', 'Due date', 'date']]),
+            }
+        case 'update_milestone':
+            return {
+                label: correction ? 'Corrected milestone' : 'Updated milestone',
+                target: str(obj(result.milestone).title) ?? str(args.title),
+                fields: [...('milestone' in result ? argFields(args, [['title', 'Name']]) : []), ...pendingFields(result)],
+            }
+        case 'complete_milestone':
+            return { label: 'Completed milestone', target: str(obj(result.milestone).title), fields: [] }
+        case 'add_todo':
+            return {
+                label: 'Added todo',
+                target: str(args.title),
+                fields: argFields(args, [['due_date', 'Due date', 'date']]),
+            }
+        case 'update_todo':
+            return {
+                label: correction ? 'Corrected todo' : 'Updated todo',
+                target: str(obj(result.todo).title) ?? str(args.title),
+                fields: argFields(args, [['title', 'Text'], ['due_date', 'Due date', 'date']]),
+            }
+        case 'set_todo_status': {
+            const status = str(args.status)
+            const label = status === 'done' ? 'Checked off todo' : status === 'dropped' ? 'Dropped todo' : 'Reopened todo'
+            return { label, target: str(obj(result.todo).title), fields: [] }
+        }
+        case 'record_progress':
+            return {
+                label: 'Recorded progress',
+                target: str(args.summary),
+                fields: 'occurred_at' in args ? [{ label: 'Date', value: dateText(args.occurred_at) }] : [],
+            }
+        case 'correct_progress':
+            return {
+                label: 'Corrected progress',
+                target: str(obj(result.progress).summary),
+                fields: argFields(args, [['summary', 'Now reads'], ['occurred_at', 'Date', 'date']]),
+            }
+        case 'report_blocker': {
+            const blocker = obj(result.blocker)
+            const count = typeof blocker.occurrence_count === 'number' ? blocker.occurrence_count : null
+            return {
+                label: 'Noted blocker',
+                target: str(blocker.title) ?? str(args.title),
+                fields: count && count > 1 ? [{ label: 'Times raised', value: String(count) }] : [],
+            }
+        }
+        case 'resolve_blocker':
+            return { label: 'Resolved blocker', target: str(obj(result.blocker).title), fields: [] }
+        case 'resolve_proposal': {
+            const outcome = str(result.outcome)
+            const label =
+                outcome === 'applied' ? 'Confirmed a change' : outcome === 'rejected' ? 'Rejected a change' : 'Change not applied'
+            const changes = Array.isArray(result.changes) ? result.changes.filter((c): c is string => typeof c === 'string') : []
+            return {
+                label,
+                target: null,
+                fields: [
+                    ...(changes.length > 0 ? [{ label: 'Changes', value: changes.join('; ') }] : []),
+                    ...(outcome === 'stale' ? [{ label: 'Why', value: 'The goal changed after it was proposed' }] : []),
+                ],
+            }
+        }
+        default:
+            return { label: toolLabel(call.name), target: null, fields: [] }
+    }
+}
+
+export function describeToolCall(call: DescribableCall): ToolDisplay {
+    if (!call.ok) {
+        // A failed call keeps what it tried to do from its arguments.
+        const tried = describe({ ...call, result: {} })
+        return { label: toolLabel(call.name), target: tried.target, fields: [], error: errorText(call) }
+    }
+    return { ...describe(call), error: null }
+}

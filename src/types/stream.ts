@@ -1,4 +1,5 @@
 // Events on a goal chat run's SSE stream. Mirrors backend/agent/sseEvents.ts.
+import type { ToolDisplay } from './api'
 
 export type StopReason =
     | 'model_done'
@@ -25,8 +26,8 @@ export type ConversationStreamEvent =
     | { type: 'run_started'; runId: string; inputId: string; model: string; sessionId?: string }
     | { type: 'turn_start'; turn: number }
     | { type: 'reasoning_delta'; turn: number; delta: string }
-    | { type: 'tool_start'; turn: number; name: string }
-    | { type: 'tool_end'; turn: number; call: StreamToolCall }
+    | { type: 'tool_start'; turn: number; name: string; label?: string }
+    | { type: 'tool_end'; turn: number; call: StreamToolCall; display?: ToolDisplay }
     | { type: 'stream_retry'; turn: number; attempt: number; reason: string; delayMs: number; discardedChars: number }
     | { type: 'turn_end'; turn: { turn: number; text: string } }
     | { type: 'done'; stopReason: StopReason; stopDetail: string | null }

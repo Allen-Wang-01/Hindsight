@@ -1,0 +1,1 @@
+ALTER TABLE "messages" ADD COLUMN "loaded_goals" jsonb;

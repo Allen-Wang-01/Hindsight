@@ -3,14 +3,18 @@ import { useEffect, useState } from 'react'
 import { conversationKeys, runStreamUrl } from '../api/conversations'
 import { goalKeys } from '../api/goals'
 import { trackingKeys } from '../api/tracking'
-import type { ConversationDetail, ConversationSummary } from '../types/api'
+import type { ConversationDetail, ConversationSummary, ToolDisplay } from '../types/api'
 import type { ConversationStreamEvent, StopReason, StreamToolCall } from '../types/stream'
+
+export interface LiveToolCall extends StreamToolCall {
+    display: ToolDisplay | null
+}
 
 export interface LiveTurn {
     turn: number
     text: string
-    toolCalls: StreamToolCall[]
-    /** The tool running right now, if any. */
+    toolCalls: LiveToolCall[]
+    /** The label of the tool running right now, if any. */
     runningTool: string | null
 }
 
@@ -50,14 +54,17 @@ function applyEvent(reply: LiveReply, event: ConversationStreamEvent): LiveReply
                 })),
             }
         case 'tool_start':
-            return { ...reply, turns: updateTurn(reply.turns, event.turn, (t) => ({ ...t, runningTool: event.name })) }
+            return {
+                ...reply,
+                turns: updateTurn(reply.turns, event.turn, (t) => ({ ...t, runningTool: event.label ?? event.name })),
+            }
         case 'tool_end':
             return {
                 ...reply,
                 turns: updateTurn(reply.turns, event.turn, (t) => ({
                     ...t,
                     runningTool: null,
-                    toolCalls: [...t.toolCalls, event.call],
+                    toolCalls: [...t.toolCalls, { ...event.call, display: event.display ?? null }],
                 })),
             }
         case 'turn_end':

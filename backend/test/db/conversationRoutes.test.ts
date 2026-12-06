@@ -157,7 +157,13 @@ describe('POST /messages and the stream', () => {
         expect(call).toMatchObject({ name: 'create_goal', ok: true, turn: 1, seq: 0 })
         expect(call.goalId).toEqual(expect.any(String))
         expect(call).not.toHaveProperty('result')
-        expect(call).toMatchObject({ proposalId: null, memoryWrite: true })
+        expect(call).toMatchObject({ proposalId: null, memoryWrite: true, durationMs: expect.any(Number) })
+        expect(call.display).toMatchObject({ label: 'Created goal', target: 'JLPT N3', error: null })
+        expect(session.body.messages[1].loadedGoals).toEqual([
+            { goalId: call.goalId, title: 'JLPT N3', version: 1, how: 'read' },
+        ])
+        const toolEnd = events.find((e) => e.type === 'tool_end')
+        expect(toolEnd).toMatchObject({ display: { label: 'Created goal', target: 'JLPT N3' } })
         expect(session.body.goalTitles).toEqual({ [call.goalId]: 'JLPT N3' })
         expect(session.body.proposals).toEqual([])
 

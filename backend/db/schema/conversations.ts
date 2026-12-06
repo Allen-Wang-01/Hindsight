@@ -11,6 +11,14 @@ export interface WorkingSetEntry {
     rendered: string
 }
 
+/** A dossier the reply had: from the working set at the start, or read during the run. */
+export interface LoadedGoal {
+    goalId: string
+    title: string
+    version: number
+    how: 'working_set' | 'read'
+}
+
 /** The narration of one turn of an assistant message. */
 export interface MessageTurn {
     turn: number
@@ -53,6 +61,7 @@ export const messages = pgTable(
         // Assistant messages only.
         turns: jsonb('turns').$type<MessageTurn[]>(),
         stopReason: text('stop_reason'),
+        loadedGoals: jsonb('loaded_goals').$type<LoadedGoal[]>(),
         // Business time.
         occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
         createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

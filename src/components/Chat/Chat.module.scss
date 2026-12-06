@@ -133,8 +133,18 @@ $breakpoint: 768px;
     text-overflow: ellipsis;
 }
 
-.chipLink:hover {
-    border-color: t.$color-border-strong;
+button.chip {
+    font-family: inherit;
+    cursor: pointer;
+
+    &:hover {
+        border-color: t.$color-border-strong;
+        color: t.$color-ink;
+    }
+}
+
+.chipOpen {
+    border-color: t.$color-accent;
     color: t.$color-ink;
 }
 
@@ -158,6 +168,92 @@ $breakpoint: 768px;
 
 .chipRunning {
     border-style: dashed;
+}
+
+// ---- Tool call details ----
+
+.callDetails {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 560px;
+    padding: 10px 12px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-sm;
+    background: t.$color-surface-sunk;
+    font-size: 13px;
+    line-height: 1.5;
+    color: t.$color-ink;
+}
+
+.callDetailsFailed {
+    border-color: rgba(184, 85, 58, 0.4);
+}
+
+.callTitle {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.callTarget {
+    font-weight: 400;
+}
+
+.callError {
+    margin: 0;
+    color: t.$color-danger;
+}
+
+.callFields {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2px 12px;
+    margin: 0;
+
+    > div {
+        display: contents;
+    }
+
+    dt {
+        color: t.$color-ink-soft;
+    }
+
+    dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+
+    @media (max-width: $breakpoint) {
+        grid-template-columns: 1fr;
+
+        dd {
+            margin-bottom: 4px;
+        }
+    }
+}
+
+.callMeta {
+    margin: 0;
+    font-size: 12px;
+    color: t.$color-ink-mute;
+}
+
+.callLink,
+.loadedGoalLink {
+    color: t.$color-accent-deep;
+    text-decoration: none;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}
+
+.loadedGoals {
+    margin: 0;
+    font-size: 12px;
+    color: t.$color-ink-mute;
+    line-height: 1.5;
 }
 
 // ---- Thinking indicator ----

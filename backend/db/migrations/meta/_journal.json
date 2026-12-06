@@ -43,6 +43,13 @@
       "when": 1796543268674,
       "tag": "0005_curvy_firestar",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796544606595,
+      "tag": "0006_exotic_trish_tilby",
+      "breakpoints": true
     }
   ]
 }

@@ -20,6 +20,8 @@ import {
 import type { RunContext } from '../agent/runRegistry.js'
 import { GOAL_CHAT_DEADLINE_MS, GOAL_CHAT_TOOL_NAMES } from '../agent/specs/goalChat.js'
 import { createSseHooks, doneEvent, failedEvent, runStartedEvent } from '../agent/sseEvents.js'
+import type { ToolDescriber } from '../agent/sseEvents.js'
+import { describeToolCall, toolLabel } from '../agent/toolDisplay.js'
 import { isMemoryWrite } from '../agent/toolEffects.js'
 import type { Db } from '../db/types.js'
 import * as goalRepo from '../repositories/goalRepository.js'
@@ -40,6 +42,18 @@ import { paramOf, userIdOf } from './httpHelpers.js'
 import { proposalView } from './proposalView.js'
 
 const titleLog = createLogger('session-title')
+
+const GOAL_TOOL_DESCRIBER: ToolDescriber = {
+    label: toolLabel,
+    describe: (call) =>
+        describeToolCall({
+            name: call.name,
+            arguments: call.arguments,
+            result: call.output,
+            ok: call.ok,
+            errorCode: call.errorCode ?? null,
+        }),
+}
 
 /** Written to every trace row of runs started here. */
 const RUN_ORIGIN = 'web'
@@ -131,7 +145,7 @@ export function createConversationController(deps: ConversationControllerDeps = 
         let reply: string | undefined
         try {
             const { result } = await runPreparedMessage(prepared, {
-                hooks: createSseHooks(ctx.emit),
+                hooks: createSseHooks(ctx.emit, GOAL_TOOL_DESCRIBER),
                 signal: ctx.signal,
                 faults,
                 origin: RUN_ORIGIN,
@@ -219,6 +233,7 @@ export function createConversationController(deps: ConversationControllerDeps = 
                     runId: m.runId,
                     turns: m.turns,
                     stopReason: m.stopReason,
+                    loadedGoals: m.loadedGoals ?? [],
                     occurredAt: m.occurredAt,
                     // Full tool results stay on the server.
                     toolCalls: m.toolCalls.map((c) => ({
@@ -231,6 +246,8 @@ export function createConversationController(deps: ConversationControllerDeps = 
                         goalId: c.goalId,
                         proposalId: c.proposalId,
                         memoryWrite: isMemoryWrite(c.name, c.ok, c.result),
+                        durationMs: c.durationMs,
+                        display: describeToolCall(c),
                     })),
                 })),
                 proposals: proposals.map((p) => proposalView(p)),

@@ -8,6 +8,7 @@
  * `retrieval_hits` column.
  */
 import type { FiredFault } from './faults.js'
+import type { ToolDisplay } from './toolDisplay.js'
 import type {
     AgentHooks,
     AgentRunResult,
@@ -23,8 +24,9 @@ export type AgentSseEvent =
     | { type: 'turn_start'; turn: number }
     /** One slice of narration. Replay delivers the whole turn as a single one. */
     | { type: 'reasoning_delta'; turn: number; delta: string }
-    | { type: 'tool_start'; turn: number; name: string }
-    | { type: 'tool_end'; turn: number; call: ToolCallRecord }
+    /** label and display come from the spec's describer, when the caller passes one. */
+    | { type: 'tool_start'; turn: number; name: string; label?: string }
+    | { type: 'tool_end'; turn: number; call: ToolCallRecord; display?: ToolDisplay }
     /**
      * A model call died mid-stream and is about to be retried. `discardedChars`
      * is how much of this turn's narration was already delivered and is now
@@ -55,11 +57,17 @@ export type AgentSseEvent =
 
 export type EmitSseEvent = (event: AgentSseEvent) => void
 
+/** Optional readable text for tool events; the evidence review demo passes none. */
+export interface ToolDescriber {
+    label: (name: string) => string
+    describe: (call: ToolCallRecord) => ToolDisplay
+}
+
 /**
  * Turns loop callbacks into wire events. Pure: the emit function is the only
  * output, which is what makes this testable without a socket.
  */
-export function createSseHooks(emit: EmitSseEvent): AgentHooks {
+export function createSseHooks(emit: EmitSseEvent, describer?: ToolDescriber): AgentHooks {
     // The tool hooks carry no turn number of their own, so it is tracked here.
     let currentTurn = 0
 
@@ -72,10 +80,18 @@ export function createSseHooks(emit: EmitSseEvent): AgentHooks {
             emit({ type: 'reasoning_delta', turn: currentTurn, delta })
         },
         onToolStart(name) {
-            emit({ type: 'tool_start', turn: currentTurn, name })
+            emit(
+                describer
+                    ? { type: 'tool_start', turn: currentTurn, name, label: describer.label(name) }
+                    : { type: 'tool_start', turn: currentTurn, name },
+            )
         },
         onToolEnd(call) {
-            emit({ type: 'tool_end', turn: currentTurn, call })
+            emit(
+                describer
+                    ? { type: 'tool_end', turn: currentTurn, call, display: describer.describe(call) }
+                    : { type: 'tool_end', turn: currentTurn, call },
+            )
         },
         onStreamRetry(retry) {
             emit({ type: 'stream_retry', turn: currentTurn, ...retry })

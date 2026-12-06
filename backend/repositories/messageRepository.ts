@@ -18,7 +18,7 @@ export type NewUserMessage = Pick<NewMessage, 'sessionId' | 'content' | 'runId' 
 
 export type NewAssistantMessage = Pick<
     NewMessage,
-    'sessionId' | 'content' | 'runId' | 'turns' | 'stopReason' | 'occurredAt'
+    'sessionId' | 'content' | 'runId' | 'turns' | 'stopReason' | 'loadedGoals' | 'occurredAt'
 >
 
 export type NewToolCall = Omit<NewMessageToolCall, 'id' | 'messageId' | 'sessionId'>

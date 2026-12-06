@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import type { LiveReply } from '../../hooks/useConversationStream'
 import type { ConversationMessage, Proposal } from '../../types/api'
 import { stopNote } from '../../utils/chatText'
@@ -20,7 +21,7 @@ function savedTurns(message: ConversationMessage): ReplyTurn[] {
             toolCalls: message.toolCalls
                 .filter((c) => c.turn === turn)
                 .sort((a, b) => a.seq - b.seq)
-                .map((c) => ({ name: c.name, arguments: c.arguments, ok: c.ok, errorCode: c.errorCode, goalId: c.goalId })),
+                .map((c) => ({ name: c.name, display: c.display, ok: c.ok, goalId: c.goalId, durationMs: c.durationMs })),
         }))
 }
 
@@ -41,10 +42,26 @@ function ReplyFooter({ message, proposals, goalTitles, onOther }: FooterProps) {
     const made = unique(message.toolCalls.filter((c) => c.name !== 'resolve_proposal').map((c) => c.proposalId))
         .map((id) => proposals.get(id))
         .filter((p): p is Proposal => p !== undefined)
-    if (written.length === 0 && made.length === 0) return null
+    const loaded = message.loadedGoals
+    if (written.length === 0 && made.length === 0 && loaded.length === 0) return null
 
     return (
         <>
+            {loaded.length > 0 && (
+                <p className={styles.loadedGoals}>
+                    Dossiers in context:{' '}
+                    {loaded.map((g, i) => (
+                        <span key={g.goalId}>
+                            {i > 0 && ', '}
+                            <Link to={`/goals/${g.goalId}`} className={styles.loadedGoalLink}>
+                                {g.title}
+                            </Link>{' '}
+                            (v{g.version}
+                            {g.how === 'read' ? ', read in this reply' : ''})
+                        </span>
+                    ))}
+                </p>
+            )}
             {written.length > 0 && (
                 <MemoryMarker goals={written.map((id) => ({ id, title: goalTitles[id] ?? 'Goal' }))} />
             )}
@@ -67,10 +84,10 @@ function liveTurns(live: LiveReply): ReplyTurn[] {
         runningTool: t.runningTool,
         toolCalls: t.toolCalls.map((c) => ({
             name: c.name,
-            arguments: c.arguments,
+            display: c.display,
             ok: c.ok,
-            errorCode: c.errorCode ?? null,
             goalId: c.goal?.goalId ?? null,
+            durationMs: c.durationMs,
         })),
     }))
 }

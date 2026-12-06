@@ -84,6 +84,21 @@ describe('sse events', () => {
         ]);
     });
 
+    it('adds a label and a display to tool events when given a describer', () => {
+        const { events, emit } = collect();
+        const display = { label: 'Searched', target: null, fields: [], error: null };
+        const hooks = createSseHooks(emit, { label: name => `Label ${name}`, describe: () => display });
+
+        hooks.onTurnStart?.(1);
+        hooks.onToolStart?.('search_records');
+        hooks.onToolEnd?.(TOOL_CALL);
+
+        expect(events.slice(1)).toEqual([
+            { type: 'tool_start', turn: 1, name: 'search_records', label: 'Label search_records' },
+            { type: 'tool_end', turn: 1, call: TOOL_CALL, display },
+        ]);
+    });
+
     it('reports a dead attempt with the length of the narration to discard', () => {
         const { events, emit } = collect();
         const hooks = createSseHooks(emit);

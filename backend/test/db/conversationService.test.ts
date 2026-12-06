@@ -136,6 +136,8 @@ describe('sendMessage: a full turn', () => {
         const changes = await t.db.select().from(memoryChanges)
         expect(changes.every((c) => c.sourceSessionId === sessionId && c.sourceRunId === runId)).toBe(true)
 
+        expect(assistant.loadedGoals).toEqual([{ goalId: goal!.id, title: 'JLPT N3', version: 1, how: 'read' }])
+
         const row = await sessionRow(sessionId)
         expect(row?.workingSet.map((e) => e.goalId)).toEqual([goal!.id])
         expect(row?.lastMessageAt).not.toBeNull()

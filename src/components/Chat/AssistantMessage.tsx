@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { formatMessageTime } from '../../utils/dates'
-import { RunningToolChip, ToolCallChip, type ChipCall } from './ToolCallChip'
+import { ToolCallChips, type ChipCall } from './ToolCallChip'
 import styles from './Chat.module.scss'
 
 export interface ReplyTurn {
@@ -34,12 +34,7 @@ const AssistantMessage = ({ turns, note, thinking, time, footer }: AssistantMess
                     </div>
                 )}
                 {(turn.toolCalls.length > 0 || turn.runningTool) && (
-                    <div className={styles.chips}>
-                        {turn.toolCalls.map((call, i) => (
-                            <ToolCallChip key={i} call={call} />
-                        ))}
-                        {turn.runningTool && <RunningToolChip name={turn.runningTool} />}
-                    </div>
+                    <ToolCallChips calls={turn.toolCalls} runningTool={turn.runningTool ?? null} />
                 )}
             </div>
         ))}
