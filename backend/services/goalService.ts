@@ -14,7 +14,9 @@ import {
     mutateGoal,
     sourceColumns,
     type ChangeDraft,
+    type MutationContext,
     type MutationOptions,
+    type MutationOutcome,
 } from './goalMutation.js'
 import { isPermutation, optionalText, requireDate, requireGoalType, requireTitle } from './validate.js'
 
@@ -39,7 +41,7 @@ export interface InitialPlanInput {
 
 export type GoalFieldsInput = Partial<Omit<CreateGoalInput, 'type'>>
 
-function normalizeGoalFields(input: GoalFieldsInput): GoalFieldsInput {
+export function normalizeGoalFields(input: GoalFieldsInput): GoalFieldsInput {
     const out: GoalFieldsInput = {}
     if (input.title !== undefined) out.title = requireTitle(input.title)
     if (input.description !== undefined) out.description = optionalText(input.description)
@@ -116,6 +118,38 @@ function snapshotGoal(goal: Goal) {
     return { type, title, description, motivation, successCriteria, baseline, dueDate, typeData }
 }
 
+// Steps that run inside a mutateGoal callback, shared with proposalService.
+
+/** Writes the fields of a normalized patch that differ from the goal. */
+export async function applyGoalPatch(ctx: MutationContext, patch: GoalFieldsInput): Promise<MutationOutcome<Goal>> {
+    const { tx, goal } = ctx
+    const changes = diffFields('goal', goal.id, goal, patch)
+    if (changes.length === 0) return { result: goal, changes }
+    const updated = await goalRepo.update(goal.id, changedPatch(patch, changes), tx)
+    return { result: updated!, changes }
+}
+
+export async function applyCompleteGoal(ctx: MutationContext): Promise<MutationOutcome<Goal>> {
+    const { tx, goal, at } = ctx
+    const updated = await goalRepo.update(goal.id, { lifecycle: 'completed', completedAt: at }, tx)
+    const changes: ChangeDraft[] = [
+        { entity: 'goal', entityId: goal.id, kind: 'update', field: 'lifecycle', oldValue: goal.lifecycle, newValue: 'completed' },
+    ]
+    return { result: updated!, changes }
+}
+
+export async function applyArchiveGoal(ctx: MutationContext): Promise<MutationOutcome<Goal>> {
+    const { tx, goal, at } = ctx
+    if (goal.lifecycle === 'archived') {
+        throw new DomainValidationError('goal_already_archived', 'Goal is already archived')
+    }
+    const updated = await goalRepo.update(goal.id, { lifecycle: 'archived', archivedAt: at }, tx)
+    const changes: ChangeDraft[] = [
+        { entity: 'goal', entityId: goal.id, kind: 'archive', field: 'lifecycle', oldValue: goal.lifecycle, newValue: 'archived' },
+    ]
+    return { result: updated!, changes }
+}
+
 /** Updates editable fields; only changed fields are written and logged. */
 export async function updateGoal(
     userId: string,
@@ -124,43 +158,18 @@ export async function updateGoal(
     opts: MutationOptions = {},
 ): Promise<Goal> {
     const patch = normalizeGoalFields(input)
-    const { result, version } = await mutateGoal(userId, goalId, opts, async ({ tx, goal }) => {
-        const changes = diffFields('goal', goal.id, goal, patch)
-        if (changes.length === 0) return { result: goal, changes }
-        const updated = await goalRepo.update(goal.id, changedPatch(patch, changes), tx)
-        return { result: updated!, changes }
-    })
+    const { result, version } = await mutateGoal(userId, goalId, opts, (ctx) => applyGoalPatch(ctx, patch))
     return { ...result, version }
 }
 
 export async function completeGoal(userId: string, goalId: string, opts: MutationOptions = {}): Promise<Goal> {
-    const { result, version } = await mutateGoal(userId, goalId, opts, async ({ tx, goal, at }) => {
-        const updated = await goalRepo.update(goal.id, { lifecycle: 'completed', completedAt: at }, tx)
-        const changes: ChangeDraft[] = [
-            { entity: 'goal', entityId: goal.id, kind: 'update', field: 'lifecycle', oldValue: goal.lifecycle, newValue: 'completed' },
-        ]
-        return { result: updated!, changes }
-    })
+    const { result, version } = await mutateGoal(userId, goalId, opts, applyCompleteGoal)
     return { ...result, version }
 }
 
 /** Archives an active or completed goal. */
 export async function archiveGoal(userId: string, goalId: string, opts: MutationOptions = {}): Promise<Goal> {
-    const { result, version } = await mutateGoal(
-        userId,
-        goalId,
-        { ...opts, allowInactive: true },
-        async ({ tx, goal, at }) => {
-            if (goal.lifecycle === 'archived') {
-                throw new DomainValidationError('goal_already_archived', 'Goal is already archived')
-            }
-            const updated = await goalRepo.update(goal.id, { lifecycle: 'archived', archivedAt: at }, tx)
-            const changes: ChangeDraft[] = [
-                { entity: 'goal', entityId: goal.id, kind: 'archive', field: 'lifecycle', oldValue: goal.lifecycle, newValue: 'archived' },
-            ]
-            return { result: updated!, changes }
-        },
-    )
+    const { result, version } = await mutateGoal(userId, goalId, { ...opts, allowInactive: true }, applyArchiveGoal)
     return { ...result, version }
 }
 
@@ -228,6 +237,28 @@ export async function addMilestone(
     return result
 }
 
+export function normalizeMilestoneFields(input: MilestoneInput): Partial<Milestone> {
+    const patch: Partial<Milestone> = {}
+    if (input.title !== undefined) patch.title = requireTitle(input.title)
+    if (input.dueDate !== undefined) patch.dueDate = requireDate(input.dueDate)
+    return patch
+}
+
+/** Writes the fields of a normalized milestone patch that differ. Runs inside a mutateGoal callback. */
+export async function applyMilestonePatch(
+    ctx: MutationContext,
+    milestoneId: string,
+    patch: Partial<Milestone>,
+): Promise<MutationOutcome<Milestone>> {
+    const { tx, goal } = ctx
+    const milestone = await milestoneRepo.findById(goal.id, milestoneId, tx)
+    if (!milestone) throw new NotFoundError('milestone', milestoneId)
+    const changes = diffFields('milestone', milestone.id, milestone, patch)
+    if (changes.length === 0) return { result: milestone, changes }
+    const updated = await milestoneRepo.update(goal.id, milestone.id, changedPatch(patch, changes), tx)
+    return { result: updated!, changes }
+}
+
 export async function updateMilestone(
     userId: string,
     goalId: string,
@@ -235,17 +266,8 @@ export async function updateMilestone(
     input: MilestoneInput,
     opts: MutationOptions = {},
 ): Promise<Milestone> {
-    const patch: Partial<Milestone> = {}
-    if (input.title !== undefined) patch.title = requireTitle(input.title)
-    if (input.dueDate !== undefined) patch.dueDate = requireDate(input.dueDate)
-    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal }) => {
-        const milestone = await milestoneRepo.findById(goal.id, milestoneId, tx)
-        if (!milestone) throw new NotFoundError('milestone', milestoneId)
-        const changes = diffFields('milestone', milestone.id, milestone, patch)
-        if (changes.length === 0) return { result: milestone, changes }
-        const updated = await milestoneRepo.update(goal.id, milestone.id, changedPatch(patch, changes), tx)
-        return { result: updated!, changes }
-    })
+    const patch = normalizeMilestoneFields(input)
+    const { result } = await mutateGoal(userId, goalId, opts, (ctx) => applyMilestonePatch(ctx, milestoneId, patch))
     return result
 }
 

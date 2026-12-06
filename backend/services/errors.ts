@@ -19,6 +19,9 @@ export type DomainErrorCode =
     | 'todo_not_open'
     | 'invalid_reference'
     | 'empty_message'
+    | 'proposal_not_pending'
+    | 'proposal_expired'
+    | 'proposal_same_run'
 
 /** Another run is already answering in this session. */
 export class SessionBusyError extends Error {
