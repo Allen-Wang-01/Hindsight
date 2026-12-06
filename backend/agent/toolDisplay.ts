@@ -5,6 +5,18 @@ export interface ToolDisplayField {
     value: string
 }
 
+/** One search_history result, without its score. */
+export interface ToolDisplayHit {
+    kind: 'progress' | 'conversation'
+    date: string
+    summary: string
+    relatedness: 'strong' | 'weak'
+    goalId: string | null
+    goalTitle: string | null
+    sessionId: string | null
+    sessionTitle: string | null
+}
+
 export interface ToolDisplay {
     /** The action, e.g. "Recorded progress". */
     label: string
@@ -13,6 +25,8 @@ export interface ToolDisplay {
     fields: ToolDisplayField[]
     /** Why the call failed, in plain words. */
     error: string | null
+    /** Results of a history search. */
+    hits?: ToolDisplayHit[]
 }
 
 export interface DescribableCall {
@@ -41,6 +55,7 @@ const LABELS: Record<string, string> = {
     report_blocker: 'Noted blocker',
     resolve_blocker: 'Resolved blocker',
     resolve_proposal: 'Answered a proposal',
+    search_history: 'Searched history',
 }
 
 /** The label shown while a tool is still running. */
@@ -119,6 +134,20 @@ function dossierTitle(result: Json): string | null {
     const first = str(result.dossier)?.split('\n')[0] ?? ''
     const match = /· "(.*)"$/.exec(first)
     return match?.[1] ?? null
+}
+
+function hitsOf(result: Json): ToolDisplayHit[] {
+    const rows = Array.isArray(result.results) ? result.results.map(obj) : []
+    return rows.map((r) => ({
+        kind: r.kind === 'conversation' ? 'conversation' : 'progress',
+        date: str(r.date) ?? '',
+        summary: str(r.summary) ?? '',
+        relatedness: r.relatedness === 'strong' ? 'strong' : 'weak',
+        goalId: str(r.goal_id),
+        goalTitle: str(r.goal_title),
+        sessionId: str(r.session_id),
+        sessionTitle: str(r.session_title),
+    }))
 }
 
 function describe(call: DescribableCall): Omit<ToolDisplay, 'error'> {
@@ -234,6 +263,15 @@ function describe(call: DescribableCall): Omit<ToolDisplay, 'error'> {
                     ...(changes.length > 0 ? [{ label: 'Changes', value: changes.join('; ') }] : []),
                     ...(outcome === 'stale' ? [{ label: 'Why', value: 'The goal changed after it was proposed' }] : []),
                 ],
+            }
+        }
+        case 'search_history': {
+            const hits = hitsOf(result)
+            return {
+                label: 'Searched history',
+                target: str(args.query),
+                fields: 'count' in result ? [{ label: 'Found', value: String(hits.length) }] : [],
+                hits,
             }
         }
         default:

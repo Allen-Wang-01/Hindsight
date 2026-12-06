@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { memoryChanges, progressEvents, type User } from '../../db/schema/index.js'
+import { EMBEDDING_DIMENSIONS, memoryChanges, progressEvents, type User } from '../../db/schema/index.js'
 import { resetClock, setClockForTests } from '../../lib/clock.js'
 import { createTestDb, insertTestUser, type TestDb } from '../helpers/testDb.js'
 
@@ -9,6 +9,8 @@ const { createGoalHandlers } = await import('../../agent/tools/goalHandlers.js')
 const { GOAL_TOOLS } = await import('../../agent/tools/goalTools.js')
 const goals = await import('../../services/goalService.js')
 const dossiers = await import('../../services/dossierService.js')
+const evidenceRepo = await import('../../repositories/evidenceRepository.js')
+const sessionRepo = await import('../../repositories/sessionRepository.js')
 
 const NOW = new Date('2026-11-27T10:00:00Z')
 
@@ -67,7 +69,7 @@ describe('goal tool registry', () => {
     it('defines exactly the tools that have handlers', () => {
         const defined = GOAL_TOOLS.map((tool) => (tool as { name: string }).name).sort()
         expect(defined).toEqual(Object.keys(handlers).sort())
-        expect(defined).toHaveLength(15)
+        expect(defined).toHaveLength(16)
     })
 })
 
@@ -379,5 +381,83 @@ describe('rendered dossier', () => {
         expect(text).toContain(`${blocker.blocker_id} "Tired after work" · reported 2 times`)
         expect(text).toContain('2026-11-27 [progress] Studied kanji')
         expect(text).toContain(`Next step: todo ${dossier.openTodos[0]!.id} "Chapter 1"`)
+    })
+})
+
+describe('search_history', () => {
+    /** A unit vector along axis 0 with some of axis 1: more side weight, lower similarity to the query. */
+    function vec(side: number): number[] {
+        const v = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+        v[0] = 1
+        v[1] = side
+        return v
+    }
+    const embed = vi.fn(async (texts: string[]) => texts.map(() => vec(0)))
+    const search = (args: Record<string, unknown>, context = ctx()) =>
+        createGoalHandlers(t.db, { embed }).search_history!(args, context)
+
+    it('returns hits above the floor with relatedness, titles and no scores, leaving out this conversation', async () => {
+        const goal = await goals.createGoal(user.id, { type: 'learning', title: 'JLPT N3' }, { db: t.db })
+        const earlier = await sessionRepo.insert({ userId: user.id, title: 'Exam date' }, t.db)
+        const current = await sessionRepo.insert({ userId: user.id }, t.db)
+        const at = new Date('2026-11-03T09:00:00Z')
+        const save = (sourceId: string, kind: 'progress_event' | 'session_summary', side: number, extra = {}) =>
+            evidenceRepo.upsert(
+                { userId: user.id, kind, sourceId, content: `text ${sourceId}`, embedding: vec(side), occurredAt: at, ...extra },
+                t.db,
+            )
+        await save(earlier.id, 'session_summary', 0.5, { sessionId: earlier.id })
+        await save('p1', 'progress_event', 2, { goalId: goal.id })
+        await save('p2', 'progress_event', 4, { goalId: goal.id })
+        await save(current.id, 'session_summary', 0, { sessionId: current.id })
+
+        const outcome = await search({ query: 'why did I move the exam' }, ctx({ sessionId: current.id }))
+        expect(embed).toHaveBeenLastCalledWith(['why did I move the exam'], {
+            callSite: 'embedding_search_history',
+            userId: user.id,
+        })
+        expect(res(outcome)).toEqual({
+            query: 'why did I move the exam',
+            count: 2,
+            results: [
+                {
+                    kind: 'conversation',
+                    date: '2026-11-03',
+                    summary: `text ${earlier.id}`,
+                    relatedness: 'strong',
+                    goal_id: null,
+                    goal_title: null,
+                    session_id: earlier.id,
+                    session_title: 'Exam date',
+                },
+                {
+                    kind: 'progress',
+                    date: '2026-11-03',
+                    summary: 'text p1',
+                    relatedness: 'weak',
+                    goal_id: goal.id,
+                    goal_title: 'JLPT N3',
+                    session_id: null,
+                    session_title: null,
+                },
+            ],
+        })
+        expect(outcome.hits?.map((h) => [h.record_id, h.relatedness])).toEqual([
+            [earlier.id, 'strong'],
+            ['p1', 'weak'],
+        ])
+        expect(outcome.hits?.[0]?.similarity).toBeCloseTo(1 / Math.sqrt(1.25))
+        expect(outcome.goal).toBeUndefined()
+    })
+
+    it('answers an empty search with count 0 and a note', async () => {
+        const outcome = await search({ query: 'anything' })
+        expect(res(outcome)).toMatchObject({ count: 0, results: [] })
+        expect(res(outcome).note).toMatch(/no record/)
+    })
+
+    it('rejects an empty query and an unknown goal', async () => {
+        expect(res(await search({ query: '  ' })).error.code).toBe('invalid_argument')
+        expect(res(await search({ query: 'x', goal_id: 'missing' })).error.code).toBe('not_found')
     })
 })

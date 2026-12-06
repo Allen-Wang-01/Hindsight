@@ -238,6 +238,19 @@ export const GOAL_TOOLS: OpenAI.Responses.Tool[] = [
         ['goal_id'],
     ),
     tool(
+        'search_history',
+        "Search the user's past progress entries and summaries of earlier conversations by meaning. Use it when " +
+            'the user asks about the past (what happened, when, why something was decided) or refers to something ' +
+            'discussed before that is not in the dossiers or this conversation. Returns up to 8 results, best first, ' +
+            'each with a date, a summary and a relatedness of "strong" or "weak". Treat weak results as leads, not ' +
+            'facts, and never report relatedness as a score. count 0 means nothing was found, which is an answer.',
+        {
+            query: { type: 'string', description: 'What to look for, in natural language. Any language works.' },
+            goal_id: { ...goalId, description: 'Limit the search to one goal. Leave it out when unsure.' },
+        },
+        ['query'],
+    ),
+    tool(
         'resolve_blocker',
         'Mark a blocker resolved when the user says it no longer stops them.',
         { goal_id: goalId, blocker_id: blockerId },

@@ -233,6 +233,37 @@ button.chip {
     }
 }
 
+.callHits {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.callHit {
+    padding-left: 10px;
+    border-left: 2px solid t.$color-border;
+}
+
+.callHitMeta {
+    margin: 0;
+    font-size: 12px;
+    color: t.$color-ink-soft;
+}
+
+.hitStrong {
+    color: t.$color-accent-deep;
+    font-weight: 600;
+}
+
+.callHitText {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
 .callMeta {
     margin: 0;
     font-size: 12px;

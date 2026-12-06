@@ -3,9 +3,9 @@ import { startTrace, hashInput } from './trace.js'
 
 const client = new OpenAI()
 
-// Using text-embedding-3-small: 1536 dimensions, cost-efficient
-// Must match the `vector(1536)` dimension in the Supabase tables
-const EMBEDDING_MODEL = 'text-embedding-3-small';
+// text-embedding-3-large shortened to 1536 dimensions to match the `vector(1536)` columns.
+// Vectors from different models cannot be compared: changing the model means re-embedding every row.
+const EMBEDDING_MODEL = 'text-embedding-3-large';
 const EMBEDDING_DIMENSIONS = 1536;
 
 /**
@@ -41,6 +41,7 @@ export async function generateEmbedding(text, meta = {}) {
     try {
         const response = await client.embeddings.create({
             model: EMBEDDING_MODEL,
+            dimensions: EMBEDDING_DIMENSIONS,
             input: text,
         })
 
@@ -83,6 +84,7 @@ export async function generateEmbeddingsBatch(texts, meta = {}) {
     try {
         const response = await client.embeddings.create({
             model: EMBEDDING_MODEL,
+            dimensions: EMBEDDING_DIMENSIONS,
             input: texts,
         })
 

@@ -1,6 +1,6 @@
 // Whether a goal chat tool call wrote to memory, judged from its saved result.
 
-const READ_TOOLS = new Set(['get_goal_dossier'])
+const READ_TOOLS = new Set(['get_goal_dossier', 'search_history'])
 
 /** Result keys that carry no applied change: the goal id, a pending proposal, a no-change note. */
 const NON_WRITE_KEYS = new Set(['goal_id', 'pending_confirmation', 'note'])

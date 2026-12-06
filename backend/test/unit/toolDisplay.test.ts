@@ -82,6 +82,46 @@ describe('describeToolCall', () => {
         )
     })
 
+    it('lists history search hits without scores, and keeps the query on failure', () => {
+        const result = {
+            query: 'exam date',
+            count: 1,
+            results: [
+                {
+                    kind: 'conversation',
+                    date: '2026-11-03',
+                    summary: 'Moved the exam to December.',
+                    relatedness: 'strong',
+                    goal_id: null,
+                    goal_title: null,
+                    session_id: 's1',
+                    session_title: 'Exam date',
+                },
+            ],
+        }
+        expect(call('search_history', { query: 'exam date' }, result)).toEqual({
+            label: 'Searched history',
+            target: 'exam date',
+            fields: [{ label: 'Found', value: '1' }],
+            error: null,
+            hits: [
+                {
+                    kind: 'conversation',
+                    date: '2026-11-03',
+                    summary: 'Moved the exam to December.',
+                    relatedness: 'strong',
+                    goalId: null,
+                    goalTitle: null,
+                    sessionId: 's1',
+                    sessionTitle: 'Exam date',
+                },
+            ],
+        })
+        const failed = call('search_history', { query: 'exam date' }, { error: { code: 'internal', message: 'x' } }, false, 'internal')
+        expect(failed).toMatchObject({ label: 'Searched history', target: 'exam date', error: 'Something went wrong on the server' })
+        expect(failed.hits).toBeUndefined()
+    })
+
     it('falls back to the tool name for unknown tools', () => {
         expect(toolLabel('search_records')).toBe('search_records')
         expect(call('search_records', {}, {})).toMatchObject({ label: 'search_records', fields: [] })

@@ -10,11 +10,25 @@ export interface ConversationSummary {
 }
 
 /** A tool call summarised by the server for display. */
+/** One history search result. */
+export interface ToolDisplayHit {
+    kind: 'progress' | 'conversation'
+    date: string
+    summary: string
+    relatedness: 'strong' | 'weak'
+    goalId: string | null
+    goalTitle: string | null
+    sessionId: string | null
+    sessionTitle: string | null
+}
+
 export interface ToolDisplay {
     label: string
     target: string | null
     fields: { label: string; value: string }[]
     error: string | null
+    /** Present for history searches. */
+    hits?: ToolDisplayHit[]
 }
 
 /** A dossier a reply had loaded. */

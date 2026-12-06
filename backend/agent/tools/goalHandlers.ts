@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { pg } from '../../db/client.js'
 import type { Blocker, Goal, GoalProposal, Milestone, ProgressEvent, Todo } from '../../db/schema/index.js'
 import type { Db } from '../../db/types.js'
+import type { EmbedTexts } from '../../lib/embedTexts.js'
 import { toUtcDateString } from '../../domain/dates.js'
 import { now } from '../../lib/clock.js'
 import { getDossier } from '../../services/dossierService.js'
@@ -15,6 +16,7 @@ import { requireDate } from '../../services/validate.js'
 import { createLogger } from '../../utils/logger.js'
 import { renderDossier } from '../dossierRender.js'
 import { describeProposal } from '../proposalRender.js'
+import { searchHistory } from './historySearch.js'
 import { toolError } from './types.js'
 import type { ToolContext, ToolHandler, ToolOutcome } from './types.js'
 
@@ -196,7 +198,12 @@ const correctionArg = z.boolean().optional()
 
 // ---------- handlers ----------
 
-export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
+export interface GoalHandlerDeps {
+    /** Query embedding for search_history; tests pass a fake. */
+    embed?: EmbedTexts
+}
+
+export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Record<string, ToolHandler> {
     return {
         get_goal_dossier: goalTool('get_goal_dossier', z.object({ goal_id: id }), db, (a, { userId }) =>
             readDossier(userId, a.goal_id, db),
@@ -531,6 +538,14 @@ export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
                 const blocker = await tracking.resolveBlocker(userId, a.goal_id, a.blocker_id, opts)
                 return written(a.goal_id, { blocker: blockerView(blocker) })
             },
+        ),
+
+        search_history: goalTool(
+            'search_history',
+            z.object({ query: z.string().trim().min(1), goal_id: id.optional() }),
+            db,
+            (a, { userId, opts }) =>
+                searchHistory(userId, a, { db, sessionId: opts.source?.sessionId, embed: deps.embed }),
         ),
     }
 }

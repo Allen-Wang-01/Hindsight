@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
-import type { ToolDisplay } from '../../types/api'
+import type { ToolDisplay, ToolDisplayHit } from '../../types/api'
+import { formatDate } from '../../utils/dates'
 import styles from './Chat.module.scss'
 
 export interface ChipCall {
@@ -19,6 +20,42 @@ function labelOf(call: ChipCall): string {
 function durationText(ms: number): string {
     return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
 }
+
+/** Where a search result came from, as a link to it. */
+const HitSource = ({ hit }: { hit: ToolDisplayHit }) => {
+    if (hit.kind === 'conversation' && hit.sessionId) {
+        return (
+            <Link to={`/c/${hit.sessionId}`} className={styles.callLink}>
+                {hit.sessionTitle ?? 'Untitled conversation'}
+            </Link>
+        )
+    }
+    if (hit.goalId) {
+        return (
+            <Link to={`/goals/${hit.goalId}?tab=activity`} className={styles.callLink}>
+                {hit.goalTitle ?? 'Open goal'}
+            </Link>
+        )
+    }
+    return null
+}
+
+const SearchHits = ({ hits }: { hits: ToolDisplayHit[] }) => (
+    <ol className={styles.callHits}>
+        {hits.map((hit, i) => (
+            <li key={i} className={styles.callHit}>
+                <p className={styles.callHitMeta}>
+                    {formatDate(hit.date)} · {hit.kind === 'conversation' ? 'Conversation' : 'Progress'} ·{' '}
+                    <span className={hit.relatedness === 'strong' ? styles.hitStrong : undefined}>
+                        {hit.relatedness === 'strong' ? 'Strong match' : 'Weak match'}
+                    </span>{' '}
+                    · <HitSource hit={hit} />
+                </p>
+                <p className={styles.callHitText}>{hit.summary}</p>
+            </li>
+        ))}
+    </ol>
+)
 
 /** The details of one call, shown under the chips when its chip is open. */
 const CallDetails = ({ call, id }: { call: ChipCall; id: string }) => {
@@ -40,6 +77,7 @@ const CallDetails = ({ call, id }: { call: ChipCall; id: string }) => {
                     ))}
                 </dl>
             )}
+            {display?.hits && display.hits.length > 0 && <SearchHits hits={display.hits} />}
             <p className={styles.callMeta}>
                 {call.ok ? 'Succeeded' : 'Failed'}
                 {call.durationMs !== null && ` · ${durationText(call.durationMs)}`}
