@@ -20,8 +20,11 @@ import {
 import type { RunContext } from '../agent/runRegistry.js'
 import { GOAL_CHAT_DEADLINE_MS, GOAL_CHAT_TOOL_NAMES } from '../agent/specs/goalChat.js'
 import { createSseHooks, doneEvent, failedEvent, runStartedEvent } from '../agent/sseEvents.js'
+import { isMemoryWrite } from '../agent/toolEffects.js'
 import type { Db } from '../db/types.js'
+import * as goalRepo from '../repositories/goalRepository.js'
 import * as messageRepo from '../repositories/messageRepository.js'
+import * as proposalRepo from '../repositories/proposalRepository.js'
 import * as sessionRepo from '../repositories/sessionRepository.js'
 import {
     discardPreparedMessage,
@@ -34,6 +37,7 @@ import { generateTitle, needsReply } from '../services/sessionTitleService.js'
 import type { TitleClient } from '../services/sessionTitleService.js'
 import { createLogger } from '../utils/logger.js'
 import { paramOf, userIdOf } from './httpHelpers.js'
+import { proposalView } from './proposalView.js'
 
 const titleLog = createLogger('session-title')
 
@@ -193,6 +197,13 @@ export function createConversationController(deps: ConversationControllerDeps = 
                 return
             }
             const messages = await messageRepo.listBySession(session.id, deps.db)
+            const calls = messages.flatMap((m) => m.toolCalls)
+            const proposalIds = [...new Set(calls.map((c) => c.proposalId).filter((id): id is string => id !== null))]
+            const goalIds = new Set(calls.map((c) => c.goalId).filter((id): id is string => id !== null))
+            const [proposals, goals] = await Promise.all([
+                proposalRepo.listByIds(userId, proposalIds, deps.db),
+                goalIds.size > 0 ? goalRepo.listByUser(userId, {}, deps.db) : Promise.resolve([]),
+            ])
             res.json({
                 session: {
                     id: session.id,
@@ -218,8 +229,12 @@ export function createConversationController(deps: ConversationControllerDeps = 
                         ok: c.ok,
                         errorCode: c.errorCode,
                         goalId: c.goalId,
+                        proposalId: c.proposalId,
+                        memoryWrite: isMemoryWrite(c.name, c.ok, c.result),
                     })),
                 })),
+                proposals: proposals.map((p) => proposalView(p)),
+                goalTitles: Object.fromEntries(goals.filter((g) => goalIds.has(g.id)).map((g) => [g.id, g.title])),
             })
         },
 

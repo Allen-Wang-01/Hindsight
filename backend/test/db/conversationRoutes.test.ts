@@ -157,9 +157,38 @@ describe('POST /messages and the stream', () => {
         expect(call).toMatchObject({ name: 'create_goal', ok: true, turn: 1, seq: 0 })
         expect(call.goalId).toEqual(expect.any(String))
         expect(call).not.toHaveProperty('result')
+        expect(call).toMatchObject({ proposalId: null, memoryWrite: true })
+        expect(session.body.goalTitles).toEqual({ [call.goalId]: 'JLPT N3' })
+        expect(session.body.proposals).toEqual([])
 
         const list = await get('/')
         expect(list.body.sessions.map((s: { id: string }) => s.id)).toEqual([sessionId])
+    })
+
+    it('returns the proposals its tool calls made, and marks them as not written yet', async () => {
+        setScript([{ text: 'Creating it.', calls: [CREATE_GOAL] }, { text: 'Done.' }])
+        const first = await post({ text: 'I want to pass JLPT N3' })
+        await streamEvents(first.body.runId)
+        const goalId = (await get(`/${first.body.sessionId}`)).body.messages[1].toolCalls[0].goalId as string
+
+        setScript([
+            { calls: [{ name: 'update_goal', args: { goal_id: goalId, due_date: '2027-12-01' } }] },
+            { text: 'Confirm on the card.' },
+        ])
+        const second = await post({ sessionId: first.body.sessionId, text: 'push it to December' })
+        await streamEvents(second.body.runId)
+
+        const session = await get(`/${first.body.sessionId}`)
+        const call = session.body.messages[3].toolCalls[0]
+        expect(call).toMatchObject({ name: 'update_goal', memoryWrite: false, proposalId: expect.any(String) })
+        expect(session.body.proposals).toEqual([
+            expect.objectContaining({
+                id: call.proposalId,
+                goalId,
+                status: 'pending',
+                changes: ['due date: none → 2027-12-01'],
+            }),
+        ])
     })
 
     it('continues an existing session', async () => {

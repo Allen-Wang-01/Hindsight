@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { formatMessageTime } from '../../utils/dates'
@@ -18,10 +19,12 @@ interface AssistantMessageProps {
     thinking?: boolean
     /** When the reply was saved; absent while it streams. */
     time?: string
+    /** Shown under the reply: memory marker and confirmation cards. */
+    footer?: ReactNode
 }
 
 /** One assistant reply: each turn's narration, followed by the tool calls of that turn. */
-const AssistantMessage = ({ turns, note, thinking, time }: AssistantMessageProps) => (
+const AssistantMessage = ({ turns, note, thinking, time, footer }: AssistantMessageProps) => (
     <div className={styles.assistant}>
         {turns.map((turn) => (
             <div key={turn.turn} className={styles.turn}>
@@ -42,6 +45,7 @@ const AssistantMessage = ({ turns, note, thinking, time }: AssistantMessageProps
         ))}
         {thinking && <div className={styles.thinking} aria-label="Thinking"><span /><span /><span /></div>}
         {note && <p className={styles.note}>{note}</p>}
+        {footer}
         {time && (
             <time className={styles.time} dateTime={time}>
                 {formatMessageTime(time)}

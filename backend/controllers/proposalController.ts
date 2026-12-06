@@ -1,13 +1,11 @@
 // HTTP entry points for the confirmation card: confirm or reject a goal proposal without the model.
 import type { Request, Response } from 'express'
-import { describeProposal } from '../agent/proposalRender.js'
-import type { GoalProposal } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
-import { now } from '../lib/clock.js'
 import * as sessionRepo from '../repositories/sessionRepository.js'
 import { DomainValidationError } from '../services/errors.js'
 import * as proposals from '../services/proposalService.js'
 import { paramOf, requireUserId, sendServiceError } from './httpHelpers.js'
+import { proposalView } from './proposalView.js'
 
 export interface ProposalControllerDeps {
     db?: Db
@@ -18,21 +16,6 @@ type Handler = (req: Request, res: Response) => Promise<void>
 export interface ProposalController {
     confirm: Handler
     reject: Handler
-}
-
-export function proposalView(p: GoalProposal, at: Date = now()) {
-    return {
-        id: p.id,
-        goalId: p.goalId,
-        sessionId: p.sessionId,
-        status: proposals.effectiveStatus(p, at),
-        changes: describeProposal(p),
-        operations: p.operations,
-        proposedAt: p.proposedAt,
-        expiresAt: p.expiresAt,
-        resolvedAt: p.resolvedAt,
-        resolvedVia: p.resolvedVia,
-    }
 }
 
 const CONFLICT_CODES = new Set(['proposal_not_pending', 'proposal_expired'])

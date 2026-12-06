@@ -1,8 +1,10 @@
 import type { LiveReply } from '../../hooks/useConversationStream'
-import type { ConversationMessage } from '../../types/api'
+import type { ConversationMessage, Proposal } from '../../types/api'
 import { stopNote } from '../../utils/chatText'
 import { formatMessageTime } from '../../utils/dates'
 import AssistantMessage, { type ReplyTurn } from './AssistantMessage'
+import MemoryMarker from './MemoryMarker'
+import ProposalCard from './ProposalCard'
 import styles from './Chat.module.scss'
 
 /** A saved reply as turns; tool calls are grouped under the turn that made them. */
@@ -20,6 +22,42 @@ function savedTurns(message: ConversationMessage): ReplyTurn[] {
                 .sort((a, b) => a.seq - b.seq)
                 .map((c) => ({ name: c.name, arguments: c.arguments, ok: c.ok, errorCode: c.errorCode, goalId: c.goalId })),
         }))
+}
+
+function unique(ids: (string | null)[]): string[] {
+    return [...new Set(ids.filter((id): id is string => id !== null))]
+}
+
+interface FooterProps {
+    message: ConversationMessage
+    proposals: Map<string, Proposal>
+    goalTitles: Record<string, string>
+    onOther?: () => void
+}
+
+/** The goals a reply changed, and the proposals it made (not the ones it only resolved). */
+function ReplyFooter({ message, proposals, goalTitles, onOther }: FooterProps) {
+    const written = unique(message.toolCalls.filter((c) => c.memoryWrite).map((c) => c.goalId))
+    const made = unique(message.toolCalls.filter((c) => c.name !== 'resolve_proposal').map((c) => c.proposalId))
+        .map((id) => proposals.get(id))
+        .filter((p): p is Proposal => p !== undefined)
+    if (written.length === 0 && made.length === 0) return null
+
+    return (
+        <>
+            {written.length > 0 && (
+                <MemoryMarker goals={written.map((id) => ({ id, title: goalTitles[id] ?? 'Goal' }))} />
+            )}
+            {made.map((proposal) => (
+                <ProposalCard
+                    key={proposal.id}
+                    proposal={proposal}
+                    goalTitle={goalTitles[proposal.goalId] ?? null}
+                    {...(onOther ? { onOther } : {})}
+                />
+            ))}
+        </>
+    )
 }
 
 function liveTurns(live: LiveReply): ReplyTurn[] {
@@ -48,10 +86,15 @@ interface MessageListProps {
     pendingUserText: string | null
     /** The reply being streamed, until the saved one arrives. */
     live: LiveReply | null
+    proposals: Proposal[]
+    goalTitles: Record<string, string>
+    /** Answer a proposal in your own words: focuses the composer. */
+    onOther?: () => void
 }
 
-const MessageList = ({ messages, pendingUserText, live }: MessageListProps) => {
+const MessageList = ({ messages, pendingUserText, live, proposals, goalTitles, onOther }: MessageListProps) => {
     const turns = live ? liveTurns(live) : []
+    const proposalsById = new Map(proposals.map((p) => [p.id, p]))
     const thinking = live?.status === 'streaming' && !turns.some((t) => t.text || t.toolCalls.length || t.runningTool)
 
     return (
@@ -70,6 +113,14 @@ const MessageList = ({ messages, pendingUserText, live }: MessageListProps) => {
                         turns={savedTurns(message)}
                         note={stopNote(message.stopReason)}
                         time={message.occurredAt}
+                        footer={
+                            <ReplyFooter
+                                message={message}
+                                proposals={proposalsById}
+                                goalTitles={goalTitles}
+                                {...(onOther ? { onOther } : {})}
+                            />
+                        }
                     />
                 ),
             )}

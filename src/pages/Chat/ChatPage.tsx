@@ -79,6 +79,9 @@ const Conversation = ({ sessionId }: { sessionId: string }) => {
         }
     }
 
+    const composerRef = useRef<HTMLTextAreaElement>(null)
+    const handleOther = () => composerRef.current?.focus()
+
     const handleStop = () => {
         if (followRunId) cancelRun(followRunId).catch(() => toast.error('Could not stop the reply.'))
     }
@@ -103,13 +106,26 @@ const Conversation = ({ sessionId }: { sessionId: string }) => {
                     {isPending ? (
                         <p className={styles.loading}>Loading…</p>
                     ) : (
-                        <MessageList messages={messages} pendingUserText={pendingText} live={showLive ? live : null} />
+                        <MessageList
+                            messages={messages}
+                            pendingUserText={pendingText}
+                            live={showLive ? live : null}
+                            proposals={data?.proposals ?? []}
+                            goalTitles={data?.goalTitles ?? {}}
+                            onOther={handleOther}
+                        />
                     )}
                 </div>
             </div>
             <div className={styles.composerArea}>
                 <div className={styles.column}>
-                    <Composer onSend={handleSend} streaming={streaming} onStop={handleStop} placeholder="Reply…" />
+                    <Composer
+                        onSend={handleSend}
+                        streaming={streaming}
+                        onStop={handleStop}
+                        placeholder="Reply…"
+                        inputRef={composerRef}
+                    />
                 </div>
             </div>
         </div>

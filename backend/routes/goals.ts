@@ -13,6 +13,8 @@ export function createGoalRouter(deps: GoalControllerDeps = {}): Router {
     router.get('/', c.listGoals)
     router.get('/:goalId', c.getGoal)
     router.get('/:goalId/activity', c.getActivity)
+    router.get('/:goalId/memory', c.getMemory)
+    router.get('/:goalId/memory/changes', c.getMemoryChanges)
     router.patch('/:goalId/todos/:todoId', c.setTodoStatus)
 
     return router

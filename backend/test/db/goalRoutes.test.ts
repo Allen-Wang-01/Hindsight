@@ -18,6 +18,8 @@ const { createGoalRouter } = await import('../../routes/goals.js')
 const { createTrackingRouter } = await import('../../routes/tracking.js')
 const goals = await import('../../services/goalService.js')
 const tracking = await import('../../services/trackingService.js')
+const proposals = await import('../../services/proposalService.js')
+const sessionRepo = await import('../../repositories/sessionRepository.js')
 
 /** A Wednesday; its week runs Mon 2026-11-30 to Sun 2026-12-06. */
 const NOW = new Date('2026-12-02T10:00:00Z')
@@ -161,6 +163,51 @@ describe('GET /api/goals/:goalId/activity', () => {
     it('rejects a malformed cursor', async () => {
         const goal = await goals.createGoal(user.id, { type: 'learning', title: 'JLPT N3' }, db())
         expect((await get(`/api/goals/${goal.id}/activity?cursor=garbage`)).status).toBe(400)
+    })
+})
+
+describe('GET /api/goals/:goalId/memory', () => {
+    it('returns the dossier text the agent reads and every proposal with its conversation title', async () => {
+        const goal = await goals.createGoal(user.id, { type: 'learning', title: 'JLPT N3' }, db())
+        const session = await sessionRepo.insert({ userId: user.id, title: 'Planning' }, t.db)
+        const proposal = await proposals.propose(user.id, goal.id, [{ op: 'complete_goal' }], {
+            source: { sessionId: session.id, runId: 'r1' },
+            db: t.db,
+        })
+
+        const res = await get(`/api/goals/${goal.id}/memory`)
+        expect(res.status).toBe(200)
+        expect(res.body.version).toBe(1)
+        expect(res.body.rendered).toContain(`Goal ${goal.id} (version 1)`)
+        expect(res.body.proposals).toEqual([
+            expect.objectContaining({ id: proposal!.id, status: 'pending', changes: ['mark the goal completed'] }),
+        ])
+        expect(res.body.sessionTitles).toEqual({ [session.id]: 'Planning' })
+
+        expect((await get(`/api/goals/${goal.id}/memory`, other)).status).toBe(404)
+    })
+
+    it('pages through applied changes with their conversation titles', async () => {
+        const session = await sessionRepo.insert({ userId: user.id, title: 'Planning' }, t.db)
+        const source = { sessionId: session.id, runId: 'r1' }
+        const goal = await goals.createGoal(user.id, { type: 'learning', title: 'JLPT N3' }, { ...db(), source })
+        clock = new Date(NOW.getTime() + 60_000)
+        await goals.updateGoal(user.id, goal.id, { baseline: 'N4' }, db())
+        clock = new Date(NOW.getTime() + 120_000)
+        await goals.updateGoal(user.id, goal.id, { baseline: 'N5' }, { ...db(), correction: true })
+
+        const first = await get(`/api/goals/${goal.id}/memory/changes?limit=2`)
+        expect(first.status).toBe(200)
+        expect(first.body.items.map((c: { kind: string }) => c.kind)).toEqual(['correction', 'update'])
+        expect(first.body.nextCursor).toEqual(expect.any(String))
+
+        const second = await get(`/api/goals/${goal.id}/memory/changes?limit=2&cursor=${first.body.nextCursor}`)
+        expect(second.body.items.map((c: { kind: string }) => c.kind)).toEqual(['create'])
+        expect(second.body.nextCursor).toBeNull()
+        expect(second.body.sessionTitles).toEqual({ [session.id]: 'Planning' })
+
+        expect((await get(`/api/goals/${goal.id}/memory/changes?cursor=bad`)).status).toBe(400)
+        expect((await get(`/api/goals/${goal.id}/memory/changes`, other)).status).toBe(404)
     })
 })
 

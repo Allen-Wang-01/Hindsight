@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, gte, ilike, isNotNull, isNull, lt, notExists, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, notExists, or, sql } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { messages, sessions, type NewSession, type Session, type WorkingSetEntry } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
@@ -82,6 +82,16 @@ export async function deleteEmpty(sessionId: string, db: Db = pg): Promise<boole
         )
         .returning({ id: sessions.id })
     return rows.length > 0
+}
+
+/** Titles of the user's sessions among ids; sessions without a title map to null. */
+export async function listTitles(userId: string, ids: string[], db: Db = pg): Promise<Map<string, string | null>> {
+    if (ids.length === 0) return new Map()
+    const rows = await db
+        .select({ id: sessions.id, title: sessions.title })
+        .from(sessions)
+        .where(and(eq(sessions.userId, userId), inArray(sessions.id, ids)))
+    return new Map(rows.map((r) => [r.id, r.title]))
 }
 
 /** A lock older than this is treated as left behind by a crashed process. */

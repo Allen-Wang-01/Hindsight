@@ -318,3 +318,126 @@ $breakpoint: 768px;
 .faultError {
     color: t.$color-danger;
 }
+
+// ---- Memory marker and confirmation cards ----
+
+.memoryMarker {
+    margin: 0;
+    font-size: 12.5px;
+    color: t.$color-ink-mute;
+    line-height: 1.5;
+}
+
+.memoryMarkerLabel {
+    color: t.$color-ink-soft;
+    font-weight: 500;
+}
+
+.memoryMarkerLink {
+    color: t.$color-accent-deep;
+    text-decoration: none;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}
+
+.proposal {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 560px;
+    padding: 12px 14px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-md;
+    background: t.$color-surface;
+}
+
+.proposalPending {
+    border-color: t.$color-accent;
+    box-shadow: t.$shadow-sm;
+}
+
+.proposalHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+
+.proposalStatus {
+    font-size: 13px;
+    font-weight: 600;
+    color: t.$color-ink;
+
+    .proposal:not(.proposalPending) & {
+        font-weight: 500;
+        color: t.$color-ink-soft;
+    }
+}
+
+.proposalGoal {
+    font-size: 12.5px;
+    color: t.$color-accent-deep;
+    text-decoration: none;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}
+
+.proposalChanges {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: t.$color-ink;
+    overflow-wrap: anywhere;
+
+    .proposal:not(.proposalPending) & {
+        color: t.$color-ink-soft;
+    }
+}
+
+.proposalActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    @media (max-width: $breakpoint) {
+        flex-direction: column;
+    }
+}
+
+.proposalButton,
+.proposalConfirm {
+    padding: 7px 14px;
+    border: 1px solid t.$color-border-strong;
+    border-radius: t.$radius-sm;
+    background: t.$color-surface;
+    color: t.$color-ink;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.15s t.$ease-soft;
+
+    &:hover:not(:disabled) {
+        background: t.$color-surface-sunk;
+    }
+
+    &:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+}
+
+.proposalConfirm {
+    border-color: t.$color-accent;
+    background: t.$color-accent;
+    color: #fff;
+
+    &:hover:not(:disabled) {
+        background: t.$color-accent-deep;
+    }
+}

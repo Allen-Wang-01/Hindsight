@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { getGoal, goalKeys } from '../../api/goals'
 import ActivityTimeline from '../../components/Goals/ActivityTimeline'
+import MemoryTab from '../../components/Goals/MemoryTab'
 import BlockerList from '../../components/Goals/BlockerList'
 import MilestoneTimeline from '../../components/Goals/MilestoneTimeline'
 import ProgressBar from '../../components/Goals/ProgressBar'
@@ -16,7 +17,17 @@ import { PRELOAD_PARAM } from '../Home/HomePage'
 import pageStyles from '../../styles/Page.module.scss'
 import styles from '../../components/Goals/Goals.module.scss'
 
-type Tab = 'overview' | 'activity'
+type Tab = 'overview' | 'activity' | 'memory'
+
+const TABS: { value: Tab; label: string }[] = [
+    { value: 'overview', label: 'Overview' },
+    { value: 'activity', label: 'Activity' },
+    { value: 'memory', label: 'Memory' },
+]
+
+function tabOf(raw: string | null): Tab {
+    return raw === 'activity' || raw === 'memory' ? raw : 'overview'
+}
 
 const ABOUT_FIELDS: { key: 'description' | 'motivation' | 'successCriteria' | 'baseline'; label: string }[] = [
     { key: 'description', label: 'Description' },
@@ -35,7 +46,7 @@ function namesOf(detail: GoalDetail): Map<string, string> {
 const GoalDetailPage = () => {
     const { goalId = '' } = useParams()
     const [params, setParams] = useSearchParams()
-    const tab: Tab = params.get('tab') === 'activity' ? 'activity' : 'overview'
+    const tab = tabOf(params.get('tab'))
 
     const { data, isPending, isError, error } = useQuery({
         queryKey: goalKeys.detail(goalId),
@@ -101,7 +112,7 @@ const GoalDetailPage = () => {
             </div>
 
             <div className={styles.tabs} role="tablist">
-                {(['overview', 'activity'] as const).map((value) => (
+                {TABS.map(({ value, label }) => (
                     <button
                         key={value}
                         type="button"
@@ -110,7 +121,7 @@ const GoalDetailPage = () => {
                         className={`${styles.tab} ${tab === value ? styles.tabActive : ''}`}
                         onClick={() => setParams(value === 'overview' ? {} : { tab: value }, { replace: true })}
                     >
-                        {value === 'overview' ? 'Overview' : 'Activity'}
+                        {label}
                     </button>
                 ))}
             </div>
@@ -153,10 +164,12 @@ const GoalDetailPage = () => {
                         <BlockerList blockers={data.openBlockers} />
                     </section>
                 </div>
-            ) : (
+            ) : tab === 'activity' ? (
                 <section className={styles.section}>
                     <ActivityTimeline goalId={goal.id} names={names} />
                 </section>
+            ) : (
+                <MemoryTab goalId={goal.id} names={names} />
             )}
         </section>
     )

@@ -17,6 +17,10 @@ export interface MessageToolCall {
     ok: boolean
     errorCode: string | null
     goalId: string | null
+    /** The proposal this call made, extended or resolved. */
+    proposalId: string | null
+    /** The call changed a goal right away. */
+    memoryWrite: boolean
 }
 
 export interface ConversationMessage {
@@ -33,6 +37,32 @@ export interface ConversationMessage {
 export interface ConversationDetail {
     session: ConversationSummary & { activeRunId: string | null }
     messages: ConversationMessage[]
+    /** Proposals referenced by the tool calls. */
+    proposals: Proposal[]
+    /** Titles of the goals the tool calls touched, by id. */
+    goalTitles: Record<string, string>
+}
+
+// ---------- proposals ----------
+
+export type ProposalStatus = 'pending' | 'applied' | 'rejected' | 'superseded' | 'stale' | 'expired'
+
+export interface Proposal {
+    id: string
+    goalId: string
+    sessionId: string | null
+    status: ProposalStatus
+    /** One readable line per change, e.g. "due date: 2027-07-05 → 2027-12-01". */
+    changes: string[]
+    proposedAt: string
+    expiresAt: string
+    resolvedAt: string | null
+    resolvedVia: 'card' | 'chat' | null
+}
+
+export interface ProposalResolution {
+    proposal: Proposal
+    outcome: 'applied' | 'stale' | 'rejected'
 }
 
 export interface SendMessageRequest {
@@ -127,7 +157,7 @@ export interface ProgressEvent {
 export interface MemoryChange {
     id: string
     goalId: string
-    entity: 'goal' | 'milestone' | 'todo' | 'blocker'
+    entity: 'goal' | 'milestone' | 'todo' | 'blocker' | 'progress_event'
     entityId: string
     kind: 'create' | 'update' | 'correction' | 'archive'
     field: string | null
@@ -184,6 +214,21 @@ export type ActivityItem =
 export interface ActivityPage {
     items: ActivityItem[]
     nextCursor: string | null
+}
+
+export interface GoalMemory {
+    version: number
+    /** The dossier text exactly as the agent reads it. */
+    rendered: string
+    /** Newest first, every status. */
+    proposals: Proposal[]
+    sessionTitles: Record<string, string | null>
+}
+
+export interface MemoryChangePage {
+    items: MemoryChange[]
+    nextCursor: string | null
+    sessionTitles: Record<string, string | null>
 }
 
 // ---------- tracking ----------

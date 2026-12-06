@@ -588,3 +588,38 @@ $breakpoint: 768px;
         cursor: default;
     }
 }
+
+// ---- Memory tab ----
+
+.proposalList {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.dossier {
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-md;
+    background: t.$color-surface;
+
+    summary {
+        padding: 10px 14px;
+        font-size: 13px;
+        color: t.$color-ink-soft;
+        cursor: pointer;
+    }
+}
+
+.dossierText {
+    margin: 0;
+    padding: 12px 14px;
+    border-top: 1px solid t.$color-border;
+    background: t.$color-surface-sunk;
+    border-radius: 0 0 t.$radius-md t.$radius-md;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: t.$color-ink;
+}

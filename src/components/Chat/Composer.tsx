@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { MAX_FAULTS, parseFaultSpecs } from '../../utils/chatText'
 import FaultPanel from './FaultPanel'
 import styles from './Chat.module.scss'
@@ -13,13 +13,16 @@ interface ComposerProps {
     onStop?: () => void
     placeholder?: string
     autoFocus?: boolean
+    /** Lets the page focus the text box. */
+    inputRef?: RefObject<HTMLTextAreaElement | null>
 }
 
-const Composer = ({ onSend, streaming = false, onStop, placeholder = 'Message', autoFocus }: ComposerProps) => {
+const Composer = ({ onSend, streaming = false, onStop, placeholder = 'Message', autoFocus, inputRef }: ComposerProps) => {
     const [text, setText] = useState('')
     const [faults, setFaults] = useState('')
     const [sending, setSending] = useState(false)
-    const textareaRef = useRef<HTMLTextAreaElement>(null)
+    const ownRef = useRef<HTMLTextAreaElement>(null)
+    const textareaRef = inputRef ?? ownRef
 
     // Grows with the text up to a cap.
     useLayoutEffect(() => {
@@ -27,7 +30,7 @@ const Composer = ({ onSend, streaming = false, onStop, placeholder = 'Message', 
         if (!el) return
         el.style.height = 'auto'
         el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`
-    }, [text])
+    }, [text, textareaRef])
 
     const specs = parseFaultSpecs(faults)
     const canSend = text.trim().length > 0 && !sending && !streaming && specs.length <= MAX_FAULTS

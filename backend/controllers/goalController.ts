@@ -4,8 +4,10 @@ import { GOAL_LIFECYCLES, type GoalLifecycle } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
 import type { ActivityCursor } from '../repositories/activityRepository.js'
 import { getGoalDetail, listGoalCards } from '../services/dossierService.js'
+import { getGoalMemory, listMemoryChanges } from '../services/memoryService.js'
 import { completeTodo, getActivity, reopenTodo } from '../services/trackingService.js'
 import { paramOf, requireUserId, sendServiceError } from './httpHelpers.js'
+import { proposalView } from './proposalView.js'
 
 export interface GoalControllerDeps {
     db?: Db
@@ -17,6 +19,8 @@ export interface GoalController {
     listGoals: Handler
     getGoal: Handler
     getActivity: Handler
+    getMemory: Handler
+    getMemoryChanges: Handler
     setTodoStatus: Handler
 }
 
@@ -92,6 +96,56 @@ export function createGoalController(deps: GoalControllerDeps = {}): GoalControl
                 res.json({
                     items: page.items,
                     nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
+                })
+            } catch (err) {
+                if (!sendServiceError(res, err)) throw err
+            }
+        },
+
+        /** GET /api/goals/:goalId/memory: the dossier text the agent reads, and every proposal. */
+        async getMemory(req, res) {
+            const userId = requireUserId(req, res)
+            if (!userId) return
+            try {
+                const memory = await getGoalMemory(userId, paramOf(req, 'goalId') ?? '', db)
+                res.json({
+                    version: memory.version,
+                    rendered: memory.rendered,
+                    proposals: memory.proposals.map((p) => proposalView(p)),
+                    sessionTitles: Object.fromEntries(memory.sessionTitles),
+                })
+            } catch (err) {
+                if (!sendServiceError(res, err)) throw err
+            }
+        },
+
+        /** GET /api/goals/:goalId/memory/changes?cursor=&limit= */
+        async getMemoryChanges(req, res) {
+            const userId = requireUserId(req, res)
+            if (!userId) return
+            const rawCursor = req.query['cursor']
+            let cursor: ActivityCursor | undefined
+            if (typeof rawCursor === 'string' && rawCursor.length > 0) {
+                const decoded = decodeCursor(rawCursor)
+                if (!decoded) {
+                    res.status(400).json({ error: 'Invalid cursor' })
+                    return
+                }
+                cursor = decoded
+            }
+            const rawLimit = req.query['limit']
+            const limit = typeof rawLimit === 'string' ? Number.parseInt(rawLimit, 10) : NaN
+            try {
+                const page = await listMemoryChanges(
+                    userId,
+                    paramOf(req, 'goalId') ?? '',
+                    { ...(Number.isFinite(limit) ? { limit } : {}), ...(cursor ? { cursor } : {}) },
+                    db,
+                )
+                res.json({
+                    items: page.items,
+                    nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
+                    sessionTitles: Object.fromEntries(page.sessionTitles),
                 })
             } catch (err) {
                 if (!sendServiceError(res, err)) throw err
