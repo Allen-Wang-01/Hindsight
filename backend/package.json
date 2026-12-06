@@ -17,7 +17,8 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.0",
+    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite-pgvector": "0.1.1",
     "@flydotio/dockerfile": "^0.7.10",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",

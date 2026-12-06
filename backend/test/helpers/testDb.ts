@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
+import { vector } from '@electric-sql/pglite-pgvector'
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import { migrate } from 'drizzle-orm/pglite/migrator'
@@ -22,7 +23,7 @@ export interface TestDb {
 
 /** Creates an in-memory Postgres (PGlite) with all migrations applied. */
 export async function createTestDb(): Promise<TestDb> {
-    const client = new PGlite()
+    const client = new PGlite({ extensions: { vector } })
     const db = drizzle(client, { schema })
     await migrate(db, { migrationsFolder })
 

@@ -39,6 +39,8 @@ export const goals = pgTable(
         lifecycle: text('lifecycle').$type<GoalLifecycle>().notNull().default('active'),
         typeData: jsonb('type_data').$type<Record<string, unknown>>().notNull().default({}),
         version: integer('version').notNull().default(1),
+        // Rolling summary of the progress events whose summarized_at is set.
+        progressSummary: text('progress_summary'),
         completedAt: timestamp('completed_at', { withTimezone: true }),
         archivedAt: timestamp('archived_at', { withTimezone: true }),
         // Exception: goals.created_at is business time, set from now() by goalService.

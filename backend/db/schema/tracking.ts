@@ -26,6 +26,8 @@ export const progressEvents = pgTable(
         occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
         sourceSessionId: text('source_session_id'),
         sourceRunId: text('source_run_id'),
+        // When the event was folded into goals.progress_summary; null while it is listed on its own. Business time.
+        summarizedAt: timestamp('summarized_at', { withTimezone: true }),
         createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     },
     (t) => [

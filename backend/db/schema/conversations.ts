@@ -39,6 +39,9 @@ export const sessions = pgTable(
         // Run lock: the run currently answering in this session, null when idle. Real time.
         activeRunId: text('active_run_id'),
         activeRunStartedAt: timestamp('active_run_started_at', { withTimezone: true }),
+        // Conversation summary for retrieval; empty when nothing goal-related was said. Business time.
+        summary: text('summary'),
+        summarizedAt: timestamp('summarized_at', { withTimezone: true }),
         createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
         updatedAt: timestamp('updated_at', { withTimezone: true })
             .notNull()
