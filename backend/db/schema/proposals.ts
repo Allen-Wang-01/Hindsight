@@ -16,9 +16,9 @@ export interface ProposalGoalFields {
     dueDate?: string | null
 }
 
-/** One change in a proposal. `before` holds the values when it was proposed. */
+/** One change in a proposal. `before` holds the values when it was proposed; `correction` fixes a wrong value. */
 export type ProposalOperation =
-    | { op: 'update_goal'; fields: ProposalGoalFields; before: ProposalGoalFields }
+    | { op: 'update_goal'; fields: ProposalGoalFields; before: ProposalGoalFields; correction?: boolean }
     | { op: 'complete_goal' }
     | { op: 'archive_goal' }
     | {
@@ -27,6 +27,7 @@ export type ProposalOperation =
           milestoneTitle: string
           fields: { dueDate: string | null }
           before: { dueDate: string | null }
+          correction?: boolean
       }
 
 export const goalProposals = pgTable(

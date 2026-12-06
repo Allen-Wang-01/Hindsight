@@ -29,6 +29,8 @@ export interface GoalChatContext {
     /** Rendered conversation so far (see context/history.ts). */
     history: InputItem[]
     activeGoalsText: string
+    /** Pending proposals and this conversation's resolved ones (see context/proposals.ts). */
+    proposalsText: string
     workingSetText: string
     userMessage: string
     sessionId: string
@@ -40,12 +42,16 @@ function textOf(item: InputItem): string {
     return 'content' in item && typeof item.content === 'string' ? item.content : JSON.stringify(item)
 }
 
-/** Preamble order keeps the stable part first for prompt caching: prompt, history, active goals, working set, message. */
+/**
+ * Preamble order keeps the stable part first for prompt caching:
+ * prompt, history, active goals, proposals, working set, message.
+ */
 export function buildGoalChatSpec(ctx: GoalChatContext): AgentSpec {
     const preamble: InputItem[] = [
         { role: 'developer', content: GOAL_CHAT_SYSTEM_PROMPT },
         ...ctx.history,
         { role: 'developer', content: ctx.activeGoalsText },
+        { role: 'developer', content: ctx.proposalsText },
         { role: 'developer', content: ctx.workingSetText },
         { role: 'user', content: ctx.userMessage },
     ]

@@ -55,3 +55,26 @@ export async function listByGoal(goalId: string, opts: { limit: number }, db: Db
         .orderBy(desc(progressEvents.occurredAt), desc(progressEvents.id))
         .limit(opts.limit)
 }
+
+export async function findById(goalId: string, id: string, db: Db = pg): Promise<ProgressEvent | undefined> {
+    const [row] = await db
+        .select()
+        .from(progressEvents)
+        .where(and(eq(progressEvents.id, id), eq(progressEvents.goalId, goalId)))
+        .limit(1)
+    return row
+}
+
+export async function update(
+    goalId: string,
+    id: string,
+    patch: Partial<Pick<ProgressEvent, 'summary' | 'occurredAt'>>,
+    db: Db = pg,
+): Promise<ProgressEvent | undefined> {
+    const [row] = await db
+        .update(progressEvents)
+        .set(patch)
+        .where(and(eq(progressEvents.id, id), eq(progressEvents.goalId, goalId)))
+        .returning()
+    return row
+}

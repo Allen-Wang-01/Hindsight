@@ -10,6 +10,7 @@ import agentRouter from './routes/agent.js'
 import conversationRouter from './routes/conversations.js'
 import goalRouter from './routes/goals.js'
 import trackingRouter from './routes/tracking.js'
+import proposalRouter from './routes/proposals.js'
 import { installShutdownHandlers } from './lib/shutdown.js'
 dotenv.config();
 
@@ -35,6 +36,7 @@ app.use('/api/agent', agentRouter)
 app.use('/api/conversations', conversationRouter)
 app.use('/api/goals', goalRouter)
 app.use('/api/tracking', trackingRouter)
+app.use('/api/proposals', proposalRouter)
 
 app.use((err, req, res, next) => {
     res.status(500).json({ message: "Internal Server Error" });

@@ -4,6 +4,7 @@ import { pg } from '../db/client.js'
 import type { MessageTurn, Session, WorkingSetEntry } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
 import { loadActiveGoals } from '../agent/context/activeGoals.js'
+import { loadProposals } from '../agent/context/proposals.js'
 import { renderHistory } from '../agent/context/history.js'
 import { addToWorkingSet, refreshWorkingSet, renderWorkingSet } from '../agent/context/workingSet.js'
 import { createEstimator } from '../agent/context.js'
@@ -48,6 +49,7 @@ export interface GoalChatManifest {
     preloaded: {
         preloadedGoals: string[]
         activeGoals: { ids: string[]; total: number }
+        proposals: { pending: string[]; resolved: string[] }
         workingSet: { goalId: string; version: number }[]
         refreshedGoals: string[]
         droppedGoals: string[]
@@ -56,6 +58,7 @@ export interface GoalChatManifest {
             systemPrompt: number
             history: number
             activeGoals: number
+            proposals: number
             workingSet: number
             message: number
         }
@@ -176,12 +179,14 @@ async function runInSession(
     const priorMessages = await messageRepo.listBySession(session.id, db)
     const refreshed = await refreshWorkingSet(userId, session.workingSet, db)
     const activeGoals = await loadActiveGoals(userId, db)
+    const proposals = await loadProposals(userId, session.id, db)
     const history = renderHistory(priorMessages)
     const workingSetText = renderWorkingSet(refreshed.entries)
 
     const spec = buildGoalChatSpec({
         history: history.items,
         activeGoalsText: activeGoals.text,
+        proposalsText: proposals.text,
         workingSetText,
         userMessage: message,
         sessionId: session.id,
@@ -193,6 +198,7 @@ async function runInSession(
         preloaded: {
             preloadedGoals: preloadGoalIds,
             activeGoals: { ids: activeGoals.goals.map((g) => g.goalId), total: activeGoals.totalActive },
+            proposals: { pending: proposals.pending.map((p) => p.id), resolved: proposals.resolved.map((p) => p.id) },
             workingSet: refreshed.entries.map((e) => ({ goalId: e.goalId, version: e.version })),
             refreshedGoals: refreshed.refreshed,
             droppedGoals: refreshed.dropped,
@@ -205,6 +211,7 @@ async function runInSession(
                 systemPrompt: estimate(spec.preamble.slice(0, 1)),
                 history: history.estimatedTokens,
                 activeGoals: estimate([{ role: 'developer', content: activeGoals.text }]),
+                proposals: estimate([{ role: 'developer', content: proposals.text }]),
                 workingSet: estimate([{ role: 'developer', content: workingSetText }]),
                 message: estimate([{ role: 'user', content: message }]),
             },
@@ -321,6 +328,7 @@ function toolCallRows(turns: TurnRecord[], callTimes: Map<ToolCallRecord, Date>)
             errorCode: call.errorCode ?? null,
             goalId: call.goal?.goalId ?? null,
             goalVersion: call.goal?.version ?? null,
+            proposalId: call.goal?.proposalId ?? null,
             durationMs: call.durationMs,
             occurredAt: callTimes.get(call) ?? now(),
         })),

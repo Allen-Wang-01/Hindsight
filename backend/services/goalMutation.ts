@@ -15,6 +15,8 @@ export interface Source {
 export interface MutationOptions {
     source?: Source
     db?: Db
+    /** The change fixes a wrong value: update changes are logged as corrections. */
+    correction?: boolean
 }
 
 export interface ChangeDraft {
@@ -74,7 +76,7 @@ export async function mutateGoal<T>(
                 userId,
                 entity: c.entity,
                 entityId: c.entityId,
-                kind: c.kind,
+                kind: opts.correction && c.kind === 'update' ? 'correction' : c.kind,
                 field: c.field ?? null,
                 oldValue: c.oldValue ?? null,
                 newValue: c.newValue ?? null,

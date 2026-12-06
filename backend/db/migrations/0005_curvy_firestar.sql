@@ -1,0 +1,1 @@
+ALTER TABLE "message_tool_calls" ADD COLUMN "proposal_id" text;

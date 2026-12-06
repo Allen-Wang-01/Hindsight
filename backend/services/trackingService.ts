@@ -50,6 +50,66 @@ export async function recordProgress(
     return result
 }
 
+/**
+ * Fixes a recorded progress event's summary or time. The old values go to memory_changes as a
+ * correction. Completion events are corrected by reopening the todo or milestone instead.
+ */
+export async function correctProgress(
+    userId: string,
+    goalId: string,
+    eventId: string,
+    input: { summary?: string; occurredAt?: Date },
+    opts: MutationOptions = {},
+): Promise<ProgressEvent> {
+    const patch: { summary?: string; occurredAt?: Date } = {}
+    if (input.summary !== undefined) patch.summary = requireTitle(input.summary, 'summary')
+    if (input.occurredAt !== undefined) patch.occurredAt = input.occurredAt
+    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal, at }) => {
+        const event = await progressRepo.findById(goal.id, eventId, tx)
+        if (!event) throw new NotFoundError('progress_event', eventId)
+        if (event.kind !== 'progress') {
+            throw new DomainValidationError('not_correctable', 'Only recorded progress can be corrected')
+        }
+        if (patch.occurredAt && patch.occurredAt > at) {
+            throw new DomainValidationError('invalid_date', 'Progress cannot be in the future')
+        }
+        const changes: ChangeDraft[] = []
+        if (patch.summary !== undefined && patch.summary !== event.summary) {
+            changes.push({
+                entity: 'progress_event',
+                entityId: event.id,
+                kind: 'correction',
+                field: 'summary',
+                oldValue: event.summary,
+                newValue: patch.summary,
+            })
+        }
+        if (patch.occurredAt !== undefined && patch.occurredAt.getTime() !== event.occurredAt.getTime()) {
+            changes.push({
+                entity: 'progress_event',
+                entityId: event.id,
+                kind: 'correction',
+                field: 'occurredAt',
+                oldValue: event.occurredAt.toISOString(),
+                newValue: patch.occurredAt.toISOString(),
+            })
+        }
+        if (changes.length === 0) return { result: event, changes }
+        const fields = new Set(changes.map((c) => c.field))
+        const updated = await progressRepo.update(
+            goal.id,
+            event.id,
+            {
+                ...(fields.has('summary') ? { summary: patch.summary! } : {}),
+                ...(fields.has('occurredAt') ? { occurredAt: patch.occurredAt! } : {}),
+            },
+            tx,
+        )
+        return { result: updated!, changes }
+    })
+    return result
+}
+
 // ---------- todos ----------
 
 /** Checks off an open todo and logs a todo_done event. No-op if already done. */

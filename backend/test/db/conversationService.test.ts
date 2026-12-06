@@ -19,6 +19,7 @@ vi.mock('../../lib/trace.js', () => ({
 const conversations = await import('../../services/conversationService.js')
 const goals = await import('../../services/goalService.js')
 const tracking = await import('../../services/trackingService.js')
+const proposals = await import('../../services/proposalService.js')
 const sessionRepo = await import('../../repositories/sessionRepository.js')
 const messageRepo = await import('../../repositories/messageRepository.js')
 const { createFaultPlan } = await import('../../agent/faults.js')
@@ -72,6 +73,31 @@ const CREATE_GOAL = {
     name: 'create_goal',
     args: { type: 'learning', title: 'JLPT N3', milestones: [{ title: 'Grammar book' }] },
 }
+
+describe('sendMessage: proposals', () => {
+    it('saves the proposal id on the tool call and shows pending and resolved proposals in later runs', async () => {
+        const goal = await goals.createGoal(user.id, { type: 'learning', title: 'JLPT N3' }, { db: t.db })
+        const complete = { name: 'set_goal_lifecycle', args: { goal_id: goal.id, action: 'complete' } }
+        const first = await send(null, 'I passed, close it', [{ calls: [complete] }, { text: 'Confirm on the card.' }]).run
+
+        const [, assistant] = await messageRepo.listBySession(first.sessionId, t.db)
+        const proposalId = assistant!.toolCalls[0]!.proposalId
+        expect(proposalId).toBeTruthy()
+        expect((await goals.getGoal(user.id, goal.id, t.db)).lifecycle).toBe('active')
+
+        const second = send(first.sessionId, 'one more thing', [{ text: 'Sure.' }])
+        const { manifest } = await second.run
+        expect(manifest.preloaded.proposals).toEqual({ pending: [proposalId], resolved: [] })
+        expect(requestText(second.fake.requests[0])).toContain(`proposal ${proposalId} · goal ${goal.id} "JLPT N3"`)
+
+        await proposals.apply(user.id, proposalId!, { via: 'card', db: t.db })
+        const third = send(first.sessionId, 'thanks', [{ text: 'You are welcome.' }])
+        await third.run
+        const text = requestText(third.fake.requests[0])
+        expect(text).toContain('Proposals waiting for confirmation (the user answers on the confirmation card or in chat):\n  (none)')
+        expect(text).toMatch(/UTC via card · confirmed and applied/)
+    })
+})
 
 describe('sendMessage: a full turn', () => {
     it('starts a session, runs the tools, and saves both messages, the tool calls and the working set', async () => {

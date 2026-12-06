@@ -14,6 +14,12 @@ const goalId: JsonSchema = {
 const milestoneId: JsonSchema = { type: 'string', description: 'Milestone id from the goal dossier.' }
 const todoId: JsonSchema = { type: 'string', description: 'Todo id from the goal dossier.' }
 const blockerId: JsonSchema = { type: 'string', description: 'Blocker id from the goal dossier.' }
+const correction: JsonSchema = {
+    type: 'boolean',
+    description: 'true when this fixes a value that was recorded wrong, rather than a change of plan.',
+}
+const CONFIRMATION =
+    'These changes are not applied by this call: they become a proposal the user confirms on a card. '
 const title = (what: string): JsonSchema => ({ type: 'string', description: `${what} ${VERBATIM}` })
 const nullableDate = (what: string): JsonSchema => ({
     type: ['string', 'null'],
@@ -91,8 +97,8 @@ export const GOAL_TOOLS: OpenAI.Responses.Tool[] = [
     tool(
         'update_goal',
         "Change a goal's title, description, motivation, success criteria, baseline or due date. " +
-            'Pass only the fields that change. A new due date changes the commitment: restate it and get the ' +
-            "user's confirmation before calling.",
+            'Pass only the fields that change. Description, motivation and baseline are applied at once. ' +
+            `Title, success criteria and due date change the commitment. ${CONFIRMATION}`,
         {
             goal_id: goalId,
             title: title('New goal name.'),
@@ -101,13 +107,14 @@ export const GOAL_TOOLS: OpenAI.Responses.Tool[] = [
             success_criteria: nullableText('How the user will know it is achieved.'),
             baseline: nullableText('Where the user is starting from.'),
             due_date: nullableDate('Target date for the whole goal.'),
+            correction,
         },
         ['goal_id'],
     ),
     tool(
         'set_goal_lifecycle',
-        'Complete, archive or reopen a goal. Completing or archiving ends the goal: restate what will happen ' +
-            "and get the user's confirmation in an earlier message before calling.",
+        'Complete, archive or reopen a goal. Reopening is applied at once. Completing or archiving ends the goal: ' +
+            CONFIRMATION,
         {
             goal_id: goalId,
             action: {
@@ -126,12 +133,14 @@ export const GOAL_TOOLS: OpenAI.Responses.Tool[] = [
     ),
     tool(
         'update_milestone',
-        "Rename a milestone or change its due date. Pass only the fields that change.",
+        'Rename a milestone or change its due date. Pass only the fields that change. A new name is applied ' +
+            `at once. A new due date: ${CONFIRMATION}`,
         {
             goal_id: goalId,
             milestone_id: milestoneId,
             title: title('New milestone name.'),
             due_date: nullableDate('Milestone due date.'),
+            correction,
         },
         ['goal_id', 'milestone_id'],
     ),
@@ -161,6 +170,7 @@ export const GOAL_TOOLS: OpenAI.Responses.Tool[] = [
             title: title('New todo text.'),
             due_date: nullableDate('Todo due date.'),
             milestone_id: { type: ['string', 'null'], description: 'Milestone id to attach to; null to detach.' },
+            correction,
         },
         ['goal_id', 'todo_id'],
     ),
@@ -188,6 +198,32 @@ export const GOAL_TOOLS: OpenAI.Responses.Tool[] = [
             },
         },
         ['goal_id', 'summary'],
+    ),
+    tool(
+        'correct_progress',
+        'Fix a progress entry that was recorded wrong (wrong summary or wrong day). Use the event id from the ' +
+            "dossier's recent progress. Only entries of kind progress can be corrected; for a todo or milestone " +
+            'checked off by mistake, reopen the todo instead.',
+        {
+            goal_id: goalId,
+            progress_event_id: { type: 'string', description: 'Progress event id from the goal dossier.' },
+            summary: title('The corrected sentence.'),
+            occurred_at: {
+                type: 'string',
+                description: `The corrected time: ${DATE} or an ISO 8601 timestamp. Never in the future.`,
+            },
+        },
+        ['goal_id', 'progress_event_id'],
+    ),
+    tool(
+        'resolve_proposal',
+        "Confirm or reject a pending proposal when the user answers it in chat instead of on the card. Only call " +
+            'it after the user has clearly said yes or no to that proposal in a message after it was made.',
+        {
+            proposal_id: { type: 'string', description: 'Proposal id from the pending proposals list.' },
+            decision: { type: 'string', enum: ['confirm', 'reject'] },
+        },
+        ['proposal_id', 'decision'],
     ),
     tool(
         'report_blocker',

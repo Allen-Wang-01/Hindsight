@@ -76,6 +76,21 @@ export async function listPendingByUser(userId: string, db: Db = pg): Promise<Go
         .orderBy(desc(goalProposals.proposedAt), desc(goalProposals.id))
 }
 
+/** A conversation's proposals, newest first. */
+export async function listBySession(
+    userId: string,
+    sessionId: string,
+    opts: { limit: number },
+    db: Db = pg,
+): Promise<GoalProposal[]> {
+    return db
+        .select()
+        .from(goalProposals)
+        .where(and(eq(goalProposals.userId, userId), eq(goalProposals.sessionId, sessionId)))
+        .orderBy(desc(goalProposals.proposedAt), desc(goalProposals.id))
+        .limit(opts.limit)
+}
+
 export async function listByIds(userId: string, ids: string[], db: Db = pg): Promise<GoalProposal[]> {
     if (ids.length === 0) return []
     return db

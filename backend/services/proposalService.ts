@@ -29,10 +29,14 @@ export const PROPOSAL_TTL_DAYS = 7
 const GOAL_FIELDS = ['title', 'successCriteria', 'dueDate'] as const
 
 export type ProposalInput =
-    | { op: 'update_goal'; fields: ProposalGoalFields }
+    | { op: 'update_goal'; fields: ProposalGoalFields; correction?: boolean }
     | { op: 'complete_goal' }
     | { op: 'archive_goal' }
-    | { op: 'update_milestone'; milestoneId: string; dueDate: string | null }
+    | { op: 'update_milestone'; milestoneId: string; dueDate: string | null; correction?: boolean }
+
+function correctionFlag(value: boolean | undefined): { correction?: true } {
+    return value ? { correction: true } : {}
+}
 
 export type EffectiveProposalStatus = ProposalStatus | 'expired'
 
@@ -81,7 +85,8 @@ async function mergeInput(
                 ;(before as Record<string, unknown>)[key] = goal[key]
             }
             const rest = ops.filter((o) => o.op !== 'update_goal')
-            return Object.keys(fields).length === 0 ? rest : [...rest, { op: 'update_goal', fields, before }]
+            if (Object.keys(fields).length === 0) return rest
+            return [...rest, { op: 'update_goal', fields, before, ...correctionFlag(input.correction) }]
         }
         case 'complete_goal':
         case 'archive_goal':
@@ -100,6 +105,7 @@ async function mergeInput(
                     milestoneTitle: milestone.title,
                     fields: { dueDate: dueDate ?? null },
                     before: { dueDate: milestone.dueDate },
+                    ...correctionFlag(input.correction),
                 },
             ]
         }
@@ -232,7 +238,12 @@ export async function apply(userId: string, proposalId: string, opts: ResolveOpt
                           : op.op === 'complete_goal'
                             ? await applyCompleteGoal(ctx)
                             : await applyArchiveGoal(ctx)
-                changes.push(...step.changes)
+                const correction = 'correction' in op && op.correction === true
+                changes.push(
+                    ...step.changes.map((c) =>
+                        correction && c.kind === 'update' ? { ...c, kind: 'correction' as const } : c,
+                    ),
+                )
             }
             return { result: null, changes }
         })

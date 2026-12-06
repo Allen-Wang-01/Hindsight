@@ -36,7 +36,7 @@ afterEach(() => {
     resetClock()
 })
 
-function ctx(overrides: { userId?: string | undefined; sessionId?: string } = {}) {
+function ctx(overrides: { userId?: string | undefined; sessionId?: string; runId?: string } = {}) {
     return {
         signal: new AbortController().signal,
         runId: 'run-1',
@@ -67,7 +67,7 @@ describe('goal tool registry', () => {
     it('defines exactly the tools that have handlers', () => {
         const defined = GOAL_TOOLS.map((tool) => (tool as { name: string }).name).sort()
         expect(defined).toEqual(Object.keys(handlers).sort())
-        expect(defined).toHaveLength(13)
+        expect(defined).toHaveLength(15)
     })
 })
 
@@ -99,7 +99,7 @@ describe('shared handler behaviour', () => {
 
     it('passes domain errors through as invalid_argument with a reason', async () => {
         const goal = await newGoal()
-        await call('set_goal_lifecycle', { goal_id: goal.id, action: 'complete' })
+        await goals.completeGoal(user.id, goal.id, { db: t.db })
 
         const out = await call('add_todo', { goal_id: goal.id, title: 'More' })
         expect(res(out).error).toMatchObject({ code: 'invalid_argument', reason: 'goal_not_active' })
@@ -159,19 +159,67 @@ describe('goal edits', () => {
         expect(res(empty).error.code).toBe('invalid_argument')
     })
 
-    it('completes, reopens and archives a goal', async () => {
+    it('proposes completing or archiving and reopens at once', async () => {
         const goal = await newGoal()
-        expect(res(await call('set_goal_lifecycle', { goal_id: goal.id, action: 'complete' })).goal.lifecycle).toBe(
-            'completed',
+        const complete = await call('set_goal_lifecycle', { goal_id: goal.id, action: 'complete' })
+        const proposalId = res(complete).pending_confirmation.proposal_id as string
+        expect(res(complete).pending_confirmation.changes).toEqual(['mark the goal completed'])
+        expect(complete.goal).toEqual({ goalId: goal.id, proposalId })
+        expect((await goals.getGoal(user.id, goal.id, t.db)).lifecycle).toBe('active')
+
+        const confirmed = await call(
+            'resolve_proposal',
+            { proposal_id: proposalId, decision: 'confirm' },
+            ctx({ runId: 'run-2' }),
         )
-        expect(res(await call('set_goal_lifecycle', { goal_id: goal.id, action: 'reopen' })).goal.lifecycle).toBe(
-            'active',
+        expect(res(confirmed)).toMatchObject({ outcome: 'applied', goal_id: goal.id })
+        expect((await goals.getGoal(user.id, goal.id, t.db)).lifecycle).toBe('completed')
+
+        const reopened = await call('set_goal_lifecycle', { goal_id: goal.id, action: 'reopen' })
+        expect(res(reopened).goal.lifecycle).toBe('active')
+    })
+
+    it('applies description fields at once and proposes title and due date', async () => {
+        const goal = await newGoal()
+        const out = await call('update_goal', {
+            goal_id: goal.id,
+            baseline: 'N4 passed',
+            due_date: '2027-12-01',
+            title: 'JLPT N2',
+        })
+        expect(res(out).goal).toMatchObject({ title: 'JLPT N3', baseline: 'N4 passed', due_date: null })
+        expect(res(out).pending_confirmation.changes).toEqual([
+            'title: "JLPT N3" → "JLPT N2"',
+            'due date: none → 2027-12-01',
+        ])
+        expect((await goals.getGoal(user.id, goal.id, t.db)).title).toBe('JLPT N3')
+
+        const unchanged = await call('update_goal', { goal_id: goal.id, title: 'JLPT N3' }, ctx({ runId: 'run-2' }))
+        expect(res(unchanged).note).toMatch(/Nothing changed/)
+    })
+
+    it('refuses to confirm a proposal in the run that made it', async () => {
+        const goal = await newGoal()
+        const out = await call('set_goal_lifecycle', { goal_id: goal.id, action: 'archive' })
+        const proposalId = res(out).pending_confirmation.proposal_id as string
+
+        const same = await call('resolve_proposal', { proposal_id: proposalId, decision: 'confirm' })
+        expect(res(same).error).toMatchObject({ code: 'invalid_argument', reason: 'proposal_same_run' })
+
+        const rejected = await call(
+            'resolve_proposal',
+            { proposal_id: proposalId, decision: 'reject' },
+            ctx({ runId: 'run-2' }),
         )
-        expect(res(await call('set_goal_lifecycle', { goal_id: goal.id, action: 'archive' })).goal.lifecycle).toBe(
-            'archived',
-        )
-        const again = await call('set_goal_lifecycle', { goal_id: goal.id, action: 'archive' })
-        expect(res(again).error.reason).toBe('goal_already_archived')
+        expect(res(rejected).outcome).toBe('rejected')
+        expect((await goals.getGoal(user.id, goal.id, t.db)).lifecycle).toBe('active')
+    })
+
+    it('logs corrections as correction changes', async () => {
+        const goal = await newGoal()
+        await call('update_goal', { goal_id: goal.id, baseline: 'N5', correction: true })
+        const rows = await t.db.select().from(memoryChanges)
+        expect(rows.find((r) => r.field === 'baseline')).toMatchObject({ kind: 'correction', newValue: 'N5' })
     })
 })
 
@@ -182,8 +230,18 @@ describe('milestones and todos', () => {
         const milestoneId = added.milestone.milestone_id as string
         expect(added).toMatchObject({ goal_id: goal.id, milestone: { title: 'Grammar', status: 'pending' } })
 
-        const updated = res(await call('update_milestone', { goal_id: goal.id, milestone_id: milestoneId, title: 'Grammar II' }))
+        const updated = res(
+            await call('update_milestone', {
+                goal_id: goal.id,
+                milestone_id: milestoneId,
+                title: 'Grammar II',
+                due_date: '2027-02-28',
+            }),
+        )
         expect(updated.milestone).toMatchObject({ title: 'Grammar II', due_date: '2027-01-31' })
+        expect(updated.pending_confirmation.changes).toEqual([
+            'milestone "Grammar" due date: 2027-01-31 → 2027-02-28',
+        ])
 
         const done = res(await call('complete_milestone', { goal_id: goal.id, milestone_id: milestoneId }))
         expect(done.milestone.status).toBe('done')
@@ -207,6 +265,42 @@ describe('milestones and todos', () => {
             const out = res(await call('set_todo_status', { goal_id: goal.id, todo_id: todo.todo_id, status }))
             expect(out.todo.status).toBe(status)
         }
+    })
+})
+
+describe('correct_progress', () => {
+    it('fixes a progress entry and logs the old value as a correction', async () => {
+        const goal = await newGoal()
+        const recorded = res(await call('record_progress', { goal_id: goal.id, summary: 'Studied 2 hours' }))
+        const eventId = recorded.progress.event_id as string
+
+        const out = res(
+            await call('correct_progress', {
+                goal_id: goal.id,
+                progress_event_id: eventId,
+                summary: 'Studied 3 hours',
+                occurred_at: '2026-11-26',
+            }),
+        )
+        expect(out.progress).toMatchObject({ summary: 'Studied 3 hours', occurred_at: '2026-11-26T12:00:00.000Z' })
+
+        const rows = (await t.db.select().from(memoryChanges)).filter((r) => r.entity === 'progress_event')
+        expect(rows.map((r) => [r.kind, r.field, r.oldValue]).sort()).toEqual([
+            ['correction', 'occurredAt', recorded.progress.occurred_at],
+            ['correction', 'summary', 'Studied 2 hours'],
+        ])
+
+        const empty = await call('correct_progress', { goal_id: goal.id, progress_event_id: eventId })
+        expect(res(empty).error.code).toBe('invalid_argument')
+    })
+
+    it('refuses completion events', async () => {
+        const goal = await newGoal()
+        const todo = res(await call('add_todo', { goal_id: goal.id, title: 'Kanji' }))
+        await call('set_todo_status', { goal_id: goal.id, todo_id: todo.todo.todo_id, status: 'done' })
+        const [event] = await t.db.select().from(progressEvents)
+        const out = await call('correct_progress', { goal_id: goal.id, progress_event_id: event!.id, summary: 'x' })
+        expect(res(out).error).toMatchObject({ reason: 'not_correctable' })
     })
 })
 

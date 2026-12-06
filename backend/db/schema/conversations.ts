@@ -79,6 +79,8 @@ export const messageToolCalls = pgTable(
         errorCode: text('error_code'),
         goalId: text('goal_id'),
         goalVersion: integer('goal_version'),
+        // The proposal the call made, extended or resolved; no foreign key.
+        proposalId: text('proposal_id'),
         durationMs: integer('duration_ms').notNull(),
         // Business time.
         occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),

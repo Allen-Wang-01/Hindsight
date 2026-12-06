@@ -1,7 +1,7 @@
 // Goal tool handlers: validate arguments with zod, call the goal services, map errors to ToolErrors.
 import { z } from 'zod'
 import { pg } from '../../db/client.js'
-import type { Blocker, Goal, Milestone, ProgressEvent, Todo } from '../../db/schema/index.js'
+import type { Blocker, Goal, GoalProposal, Milestone, ProgressEvent, Todo } from '../../db/schema/index.js'
 import type { Db } from '../../db/types.js'
 import { toUtcDateString } from '../../domain/dates.js'
 import { now } from '../../lib/clock.js'
@@ -9,10 +9,12 @@ import { getDossier } from '../../services/dossierService.js'
 import { DomainValidationError, NotFoundError } from '../../services/errors.js'
 import type { MutationOptions } from '../../services/goalMutation.js'
 import * as goals from '../../services/goalService.js'
+import * as proposals from '../../services/proposalService.js'
 import * as tracking from '../../services/trackingService.js'
 import { requireDate } from '../../services/validate.js'
 import { createLogger } from '../../utils/logger.js'
 import { renderDossier } from '../dossierRender.js'
+import { describeProposal } from '../proposalRender.js'
 import { toolError } from './types.js'
 import type { ToolContext, ToolHandler, ToolOutcome } from './types.js'
 
@@ -158,6 +160,40 @@ function written(goalId: string, result: Record<string, unknown>): ToolOutcome {
     return { result: { goal_id: goalId, ...result }, goal: { goalId } }
 }
 
+const PENDING_NOTE =
+    'Not applied yet. The user sees a confirmation card for it. Tell them what is waiting for confirmation ' +
+    'and end your reply; it takes effect only when they confirm.'
+
+/**
+ * A write that may include a proposal. `direct` holds what was applied right away;
+ * the proposal, if any, is reported as pending and its id goes to the system.
+ */
+function withProposal(goalId: string, direct: Record<string, unknown>, proposal: GoalProposal | null): ToolOutcome {
+    const result: Record<string, unknown> = { goal_id: goalId, ...direct }
+    if (proposal) {
+        result.pending_confirmation = {
+            proposal_id: proposal.id,
+            changes: describeProposal(proposal),
+            note: PENDING_NOTE,
+        }
+    } else if (Object.keys(direct).length === 0) {
+        result.note = 'Nothing changed: the goal already has these values.'
+    }
+    return { result, goal: proposal ? { goalId, proposalId: proposal.id } : { goalId } }
+}
+
+/** Splits picked fields into those applied directly and those that need confirmation. */
+function split(fields: Record<string, unknown>, gated: readonly string[]) {
+    const direct: Record<string, unknown> = {}
+    const confirm: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(fields)) (gated.includes(key) ? confirm : direct)[key] = value
+    return { direct, confirm }
+}
+
+/** Goal fields that change the commitment and wait for confirmation. */
+const GATED_GOAL_FIELDS = ['title', 'successCriteria', 'dueDate'] as const
+const correctionArg = z.boolean().optional()
+
 // ---------- handlers ----------
 
 export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
@@ -219,6 +255,7 @@ export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
                 success_criteria: optionalText,
                 baseline: optionalText,
                 due_date: optionalDate,
+                correction: correctionArg,
             }),
             db,
             async (a, { userId, opts }) => {
@@ -226,8 +263,27 @@ export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
                 if (Object.keys(fields).length === 0) {
                     return { result: toolError('invalid_argument', 'pass at least one field to change') }
                 }
-                const goal = await goals.updateGoal(userId, a.goal_id, fields, opts)
-                return written(goal.id, { goal: goalView(goal) })
+                // Validate everything before writing anything.
+                goals.normalizeGoalFields(fields)
+                const { direct, confirm } = split(fields, GATED_GOAL_FIELDS)
+                const proposal =
+                    Object.keys(confirm).length > 0
+                        ? await proposals.propose(
+                              userId,
+                              a.goal_id,
+                              [{ op: 'update_goal', fields: confirm, correction: a.correction ?? false }],
+                              opts,
+                          )
+                        : null
+                let applied = {}
+                if (Object.keys(direct).length > 0) {
+                    const goal = await goals.updateGoal(userId, a.goal_id, direct, {
+                        ...opts,
+                        correction: a.correction ?? false,
+                    })
+                    applied = { goal: goalView(goal) }
+                }
+                return withProposal(a.goal_id, applied, proposal)
             },
         ),
 
@@ -236,9 +292,13 @@ export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
             z.object({ goal_id: id, action: z.enum(['complete', 'archive', 'reopen']) }),
             db,
             async (a, { userId, opts }) => {
-                const action = { complete: goals.completeGoal, archive: goals.archiveGoal, reopen: goals.reopenGoal }
-                const goal = await action[a.action](userId, a.goal_id, opts)
-                return written(goal.id, { goal: goalView(goal) })
+                if (a.action === 'reopen') {
+                    const goal = await goals.reopenGoal(userId, a.goal_id, opts)
+                    return written(goal.id, { goal: goalView(goal) })
+                }
+                const op = a.action === 'complete' ? 'complete_goal' : 'archive_goal'
+                const proposal = await proposals.propose(userId, a.goal_id, [{ op }], opts)
+                return withProposal(a.goal_id, {}, proposal)
             },
         ),
 
@@ -259,15 +319,42 @@ export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
 
         update_milestone: goalTool(
             'update_milestone',
-            z.object({ goal_id: id, milestone_id: id, title: z.string().optional(), due_date: optionalDate }),
+            z.object({
+                goal_id: id,
+                milestone_id: id,
+                title: z.string().optional(),
+                due_date: optionalDate,
+                correction: correctionArg,
+            }),
             db,
             async (a, { userId, opts }) => {
                 const fields = pick(a, { title: 'title', due_date: 'dueDate' })
                 if (Object.keys(fields).length === 0) {
                     return { result: toolError('invalid_argument', 'pass at least one field to change') }
                 }
-                const milestone = await goals.updateMilestone(userId, a.goal_id, a.milestone_id, fields, opts)
-                return written(a.goal_id, { milestone: milestoneView(milestone) })
+                goals.normalizeMilestoneFields(fields)
+                const correction = a.correction ?? false
+                const proposal =
+                    a.due_date !== undefined
+                        ? await proposals.propose(
+                              userId,
+                              a.goal_id,
+                              [{ op: 'update_milestone', milestoneId: a.milestone_id, dueDate: a.due_date, correction }],
+                              opts,
+                          )
+                        : null
+                let applied = {}
+                if (a.title !== undefined) {
+                    const milestone = await goals.updateMilestone(
+                        userId,
+                        a.goal_id,
+                        a.milestone_id,
+                        { title: a.title },
+                        { ...opts, correction },
+                    )
+                    applied = { milestone: milestoneView(milestone) }
+                }
+                return withProposal(a.goal_id, applied, proposal)
             },
         ),
 
@@ -304,6 +391,7 @@ export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
                 title: z.string().optional(),
                 due_date: optionalDate,
                 milestone_id: id.nullable().optional(),
+                correction: correctionArg,
             }),
             db,
             async (a, { userId, opts }) => {
@@ -311,7 +399,10 @@ export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
                 if (Object.keys(fields).length === 0) {
                     return { result: toolError('invalid_argument', 'pass at least one field to change') }
                 }
-                const todo = await goals.updateTodo(userId, a.goal_id, a.todo_id, fields, opts)
+                const todo = await goals.updateTodo(userId, a.goal_id, a.todo_id, fields, {
+                    ...opts,
+                    correction: a.correction ?? false,
+                })
                 return written(a.goal_id, { todo: todoView(todo) })
             },
         ),
@@ -342,6 +433,66 @@ export function createGoalHandlers(db: Db = pg): Record<string, ToolHandler> {
                     opts,
                 )
                 return written(a.goal_id, { progress: progressView(event) })
+            },
+        ),
+
+        correct_progress: goalTool(
+            'correct_progress',
+            z.object({
+                goal_id: id,
+                progress_event_id: id,
+                summary: z.string().optional(),
+                occurred_at: z.string().optional(),
+            }),
+            db,
+            async (a, { userId, opts }) => {
+                if (a.summary === undefined && a.occurred_at === undefined) {
+                    return { result: toolError('invalid_argument', 'pass summary or occurred_at to correct') }
+                }
+                const event = await tracking.correctProgress(
+                    userId,
+                    a.goal_id,
+                    a.progress_event_id,
+                    {
+                        ...(a.summary !== undefined ? { summary: a.summary } : {}),
+                        ...(a.occurred_at !== undefined ? { occurredAt: parseOccurredAt(a.occurred_at) } : {}),
+                    },
+                    opts,
+                )
+                return written(a.goal_id, { progress: progressView(event) })
+            },
+        ),
+
+        resolve_proposal: goalTool(
+            'resolve_proposal',
+            z.object({ proposal_id: id, decision: z.enum(['confirm', 'reject']) }),
+            db,
+            async (a, { userId, opts }) => {
+                const resolveOpts = {
+                    via: 'chat' as const,
+                    db,
+                    ...(opts.source?.runId ? { runId: opts.source.runId } : {}),
+                }
+                if (a.decision === 'reject') {
+                    const proposal = await proposals.reject(userId, a.proposal_id, resolveOpts)
+                    return {
+                        result: { proposal_id: proposal.id, goal_id: proposal.goalId, outcome: 'rejected' },
+                        goal: { goalId: proposal.goalId, proposalId: proposal.id },
+                    }
+                }
+                const { proposal, outcome } = await proposals.apply(userId, a.proposal_id, resolveOpts)
+                const result: Record<string, unknown> = {
+                    proposal_id: proposal.id,
+                    goal_id: proposal.goalId,
+                    outcome,
+                    changes: describeProposal(proposal),
+                }
+                if (outcome === 'stale') {
+                    result.note =
+                        'Nothing was applied: the goal changed after this was proposed. ' +
+                        'Read the dossier and propose again if the user still wants it.'
+                }
+                return { result, goal: { goalId: proposal.goalId, proposalId: proposal.id } }
             },
         ),
 

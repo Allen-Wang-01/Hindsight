@@ -2,7 +2,7 @@ import { index, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 import { goals } from './goals.js'
 import { users } from './users.js'
 
-export const MEMORY_CHANGE_ENTITIES = ['goal', 'milestone', 'todo', 'blocker'] as const
+export const MEMORY_CHANGE_ENTITIES = ['goal', 'milestone', 'todo', 'blocker', 'progress_event'] as const
 export type MemoryChangeEntity = (typeof MEMORY_CHANGE_ENTITIES)[number]
 
 export const MEMORY_CHANGE_KINDS = ['create', 'update', 'correction', 'archive'] as const

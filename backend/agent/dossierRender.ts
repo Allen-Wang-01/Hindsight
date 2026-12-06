@@ -80,7 +80,7 @@ export function renderDossier(dossier: GoalDossier): string {
     lines.push(`Recent progress (latest first, up to ${recentProgress.length}):`)
     if (recentProgress.length === 0) lines.push('  (none)')
     for (const e of recentProgress) {
-        lines.push(`  - ${day(e.occurredAt)} [${e.kind}] ${e.summary}`)
+        lines.push(`  - ${e.id} ${day(e.occurredAt)} [${e.kind}] ${e.summary}`)
     }
 
     lines.push('')

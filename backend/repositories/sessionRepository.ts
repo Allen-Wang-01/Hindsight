@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, ilike, isNull, lt, notExists, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, ilike, isNotNull, isNull, lt, notExists, or, sql } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { messages, sessions, type NewSession, type Session, type WorkingSetEntry } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
@@ -102,6 +102,22 @@ export async function tryAcquireRun(sessionId: string, runId: string, db: Db = p
             ),
         )
         .returning({ id: sessions.id })
+    return rows.length > 0
+}
+
+/** True while a run holds the session's lock and the lock is not stale. */
+export async function hasActiveRun(sessionId: string, db: Db = pg): Promise<boolean> {
+    const rows = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+            and(
+                eq(sessions.id, sessionId),
+                isNotNull(sessions.activeRunId),
+                gte(sessions.activeRunStartedAt, sql`now() - make_interval(mins => ${RUN_LOCK_TTL_MINUTES})`),
+            ),
+        )
+        .limit(1)
     return rows.length > 0
 }
 

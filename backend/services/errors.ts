@@ -22,6 +22,7 @@ export type DomainErrorCode =
     | 'proposal_not_pending'
     | 'proposal_expired'
     | 'proposal_same_run'
+    | 'not_correctable'
 
 /** Another run is already answering in this session. */
 export class SessionBusyError extends Error {

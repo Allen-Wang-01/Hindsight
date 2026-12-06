@@ -249,9 +249,10 @@ export interface ToolOutcome {
     recordIds?: RecordId[]
     /**
      * The goal this call touched. System-only: feeds message_tool_calls and the
-     * working set. version and rendered are set only when a dossier was read.
+     * working set. version and rendered are set only when a dossier was read;
+     * proposalId when the call made or extended a proposal.
      */
-    goal?: { goalId: string; version?: number; rendered?: string }
+    goal?: { goalId: string; version?: number; rendered?: string; proposalId?: string }
 }
 
 export interface ToolContext {

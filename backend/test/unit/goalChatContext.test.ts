@@ -41,6 +41,7 @@ function toolCall(id: string, turn: number, seq: number, overrides: Partial<Mess
         errorCode: null,
         goalId: 'g1',
         goalVersion: null,
+        proposalId: null,
         durationMs: 5,
         occurredAt: T,
         ...overrides,
@@ -205,19 +206,27 @@ describe('renderActiveGoals', () => {
 })
 
 describe('buildGoalChatSpec', () => {
-    it('orders the preamble prompt, history, active goals, working set, then the new message', () => {
+    it('orders the preamble prompt, history, active goals, proposals, working set, then the new message', () => {
         const spec = buildGoalChatSpec({
             history: [{ role: 'user', content: 'old' }],
             activeGoalsText: 'ACTIVE',
+            proposalsText: 'PROPOSALS',
             workingSetText: 'WORKING',
             userMessage: 'new',
             sessionId: 's1',
         })
-        expect(spec.preamble.map(contentOf)).toEqual([GOAL_CHAT_SYSTEM_PROMPT, 'old', 'ACTIVE', 'WORKING', 'new'])
+        expect(spec.preamble.map(contentOf)).toEqual([
+            GOAL_CHAT_SYSTEM_PROMPT,
+            'old',
+            'ACTIVE',
+            'PROPOSALS',
+            'WORKING',
+            'new',
+        ])
         expect(spec.preamble.at(-1)).toEqual({ role: 'user', content: 'new' })
-        expect(spec).toMatchObject({ callSite: GOAL_CHAT_CALL_SITE, promptVersion: 'goal-v1', name: 'goal_chat' })
+        expect(spec).toMatchObject({ callSite: GOAL_CHAT_CALL_SITE, promptVersion: 'goal-v2', name: 'goal_chat' })
         expect(spec.budget).toEqual({ maxTurns: 8, maxToolCalls: 12, maxInputTokens: 300_000, maxCostUsd: 0.2 })
         expect(spec.traceInput.input).toEqual({ sessionId: 's1', message: 'new' })
-        expect(Object.keys(spec.handlers)).toHaveLength(13)
+        expect(Object.keys(spec.handlers)).toHaveLength(15)
     })
 })
