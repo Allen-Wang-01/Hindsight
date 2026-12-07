@@ -182,7 +182,7 @@ $breakpoint: 768px;
     text-overflow: ellipsis;
 }
 
-// One conversation: the link, its menu button, and the menu, rename field or delete confirmation.
+// One conversation: the link, its menu button, and the menu or rename field.
 .historyRow {
     position: relative;
 }
@@ -282,58 +282,6 @@ $breakpoint: 768px;
         outline: none;
         box-shadow: 0 0 0 3px t.$color-accent-glow;
     }
-}
-
-.deleteConfirm {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin: 4px 0 8px;
-    padding: 10px;
-    border-radius: t.$radius-sm;
-    background: t.$color-surface-sunk;
-}
-
-.deleteConfirmText {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.45;
-    color: t.$color-ink-soft;
-}
-
-.deleteConfirmActions {
-    display: flex;
-    gap: 8px;
-
-    @media (max-width: $breakpoint) {
-        flex-direction: column;
-    }
-}
-
-.deleteButton,
-.cancelButton {
-    padding: 6px 12px;
-    border-radius: t.$radius-sm;
-    font: inherit;
-    font-size: 13px;
-    cursor: pointer;
-
-    &:disabled {
-        opacity: 0.6;
-        cursor: default;
-    }
-}
-
-.deleteButton {
-    border: 1px solid t.$color-danger;
-    background: t.$color-danger;
-    color: t.$color-surface;
-}
-
-.cancelButton {
-    border: 1px solid t.$color-border-strong;
-    background: t.$color-surface;
-    color: t.$color-ink-soft;
 }
 
 .historyNote {

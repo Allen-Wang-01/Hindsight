@@ -5,6 +5,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { conversationKeys, deleteConversation, renameConversation } from '../../api/conversations'
 import type { ConversationSummary } from '../../types/api'
 import { getApiErrorMessage } from '../../utils/apiErrorMessage'
+import ConfirmDialog from '../ConfirmDialog'
 import styles from './AppShell.module.scss'
 
 const TITLE_MAX_CHARS = 60
@@ -48,6 +49,7 @@ const ConversationItem = ({ session }: { session: ConversationSummary }) => {
     const remove = useMutation({
         mutationFn: () => deleteConversation(session.id),
         onSuccess: () => {
+            setMode('view')
             if (location.pathname === `/c/${session.id}`) navigate('/home', { replace: true })
             queryClient.removeQueries({ queryKey: conversationKeys.detail(session.id) })
             void queryClient.invalidateQueries({ queryKey: ['conversations', 'list'] })
@@ -142,29 +144,16 @@ const ConversationItem = ({ session }: { session: ConversationSummary }) => {
             )}
 
             {mode === 'confirmDelete' && (
-                <div className={styles.deleteConfirm}>
-                    <p className={styles.deleteConfirmText}>
-                        Delete this conversation? This can’t be undone. Progress and memories saved from it stay.
-                    </p>
-                    <div className={styles.deleteConfirmActions}>
-                        <button
-                            type="button"
-                            className={styles.deleteButton}
-                            disabled={remove.isPending}
-                            onClick={() => remove.mutate()}
-                        >
-                            {remove.isPending ? 'Deleting…' : 'Delete'}
-                        </button>
-                        <button
-                            type="button"
-                            className={styles.cancelButton}
-                            disabled={remove.isPending}
-                            onClick={() => setMode('view')}
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                </div>
+                <ConfirmDialog
+                    title="Delete this conversation?"
+                    message="This can’t be undone. Progress and memories saved from it stay."
+                    confirmLabel="Delete"
+                    pendingLabel="Deleting…"
+                    pending={remove.isPending}
+                    danger
+                    onConfirm={() => remove.mutate()}
+                    onCancel={() => setMode('view')}
+                />
             )}
         </li>
     )

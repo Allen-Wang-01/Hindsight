@@ -1,0 +1,88 @@
+@use '../styles/token' as t;
+
+$breakpoint: 768px;
+
+.backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(46, 31, 20, 0.35);
+}
+
+.dialog {
+    width: 100%;
+    max-width: 400px;
+    box-sizing: border-box;
+    padding: 20px 22px;
+    border-radius: t.$radius-lg;
+    background: t.$color-surface;
+    box-shadow: t.$shadow-lg;
+    font-family: t.$font-body;
+    color: t.$color-ink;
+}
+
+.title {
+    margin: 0 0 8px;
+    font-family: t.$font-display;
+    font-size: 20px;
+    font-weight: 400;
+}
+
+.message {
+    margin: 0 0 20px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: t.$color-ink-soft;
+}
+
+.actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+
+    @media (max-width: $breakpoint) {
+        flex-direction: column-reverse;
+    }
+}
+
+%button {
+    padding: 8px 16px;
+    border-radius: t.$radius-sm;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+
+    &:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+}
+
+.cancel {
+    @extend %button;
+    border: 1px solid t.$color-border-strong;
+    background: t.$color-surface;
+    color: t.$color-ink-soft;
+
+    &:hover:not(:disabled) {
+        background: t.$color-surface-sunk;
+    }
+}
+
+.confirm {
+    @extend %button;
+    border: 1px solid t.$color-accent;
+    background: t.$color-accent;
+    color: t.$color-surface;
+}
+
+.danger {
+    @extend %button;
+    border: 1px solid t.$color-danger;
+    background: t.$color-danger;
+    color: t.$color-surface;
+}

@@ -91,7 +91,7 @@ const Conversation = ({ sessionId }: { sessionId: string }) => {
         return (
             <div className={styles.empty}>
                 <p>{notFound ? 'This conversation no longer exists.' : 'Couldn’t load this conversation.'}</p>
-                <Link to="/home">Start a new conversation</Link>
+                <Link to="/home">Back to home</Link>
             </div>
         )
     }
