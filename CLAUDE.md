@@ -125,6 +125,10 @@ New Postgres access goes through Drizzle (`backend/db/client.ts`, exported as `p
 - Repository functions take an optional last argument `db: Db = pg` (`db/types.ts`). Pass the transaction `tx` inside transactions, and the test database in tests.
 - Tests that need a database use PGlite, an in-memory Postgres (`test/helpers/testDb.ts`: `createTestDb()`, `truncateAll()`, `insertTestUser()`), and live in `test/db/`. They still `vi.mock('../../db/client.js')` so they can never reach the shared database.
 - Check connectivity with `npx tsx scripts/checkDb.ts` (from `backend/`).
+- Each database round trip costs about 130 ms (Supabase in `ap-south-1`), so count round trips:
+  - Parameterized queries run as prepared statements (`db/preparedClient.ts`); this needs the session pooler (port 5432). Restart the server after a migration that changes a table.
+  - Read child rows for many goals in one query (`listByGoalIds`, `inArray`), never one query per goal in a loop.
+  - Send independent reads together with `Promise.all`, also inside a transaction (postgres.js pipelines them on its connection).
 
 ## Business Clock
 
