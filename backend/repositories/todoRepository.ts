@@ -1,6 +1,6 @@
 // Scoped by goalId; callers verify goal ownership first. Queries with ByUser in the name filter by the goal's owner.
 import { randomUUID } from 'node:crypto'
-import { and, asc, eq, gte, isNull, lte, max, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNull, lte, max, or, sql } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { goals, todos, type NewTodo, type Todo, type TodoStatus } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
@@ -29,6 +29,22 @@ export async function findById(goalId: string, id: string, db: Db = pg): Promise
 
 export async function listByGoal(goalId: string, opts: { status?: TodoStatus } = {}, db: Db = pg): Promise<Todo[]> {
     const conditions = [eq(todos.goalId, goalId)]
+    if (opts.status) conditions.push(eq(todos.status, opts.status))
+    return db
+        .select()
+        .from(todos)
+        .where(and(...conditions))
+        .orderBy(asc(todos.position), asc(todos.createdAt))
+}
+
+/** listByGoal for several goals in one query; each goal's rows keep listByGoal's order. */
+export async function listByGoalIds(
+    goalIds: string[],
+    opts: { status?: TodoStatus } = {},
+    db: Db = pg,
+): Promise<Todo[]> {
+    if (goalIds.length === 0) return []
+    const conditions = [inArray(todos.goalId, goalIds)]
     if (opts.status) conditions.push(eq(todos.status, opts.status))
     return db
         .select()

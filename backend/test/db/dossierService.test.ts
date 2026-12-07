@@ -92,6 +92,46 @@ describe('getDossier', () => {
     })
 })
 
+describe('listGoalCards', () => {
+    it('matches each goal dossier, newest goal first', async () => {
+        const m = await goals.addMilestone(user.id, goal.id, { title: 'Grammar' }, opts)
+        await goals.addMilestone(user.id, goal.id, { title: 'Mock exams' }, opts)
+        await goals.completeMilestone(user.id, goal.id, m.id, opts)
+        await goals.addTodo(user.id, goal.id, { title: 'Lesson 1' }, opts)
+        await tracking.reportBlocker(user.id, goal.id, { title: 'Kanji' }, opts)
+
+        const second = await goals.createGoal(user.id, { type: 'project', title: 'Side project' }, opts)
+        const todo = await goals.addTodo(user.id, second.id, { title: 'Write spec' }, opts)
+        await tracking.recordProgress(user.id, second.id, { summary: 'Sketched the idea' }, opts)
+        const empty = await goals.createGoal(user.id, { type: 'learning', title: 'Empty' }, opts)
+
+        const other = await insertTestUser(t.db)
+        await goals.createGoal(other.id, { type: 'learning', title: 'Not mine' }, opts)
+
+        const cards = await dossiers.listGoalCards(user.id, { lifecycle: 'active' }, t.db)
+        expect(cards.map((c) => c.goal.id)).toEqual([empty.id, second.id, goal.id])
+
+        for (const card of cards) {
+            const d = await dossiers.getDossier(user.id, card.goal.id, t.db)
+            expect(card.goal).toEqual(d.goal)
+            expect(card.status.status).toBe(d.status.status)
+            expect(card.milestoneProgress).toEqual(d.milestoneProgress)
+            expect(card.nextStep).toEqual(d.nextStep)
+            expect(card.lastProgressAt).toEqual(d.lastProgressAt)
+            expect(card.openBlockerCount).toBe(d.openBlockers.length)
+        }
+        expect(cards[1]?.nextStep).toMatchObject({ kind: 'todo', todo: { id: todo.id } })
+        expect(cards[2]?.milestoneProgress).toEqual({ done: 1, total: 2 })
+        expect(cards[2]?.openBlockerCount).toBe(1)
+        expect(cards[0]).toMatchObject({ lastProgressAt: null, nextStep: null, openBlockerCount: 0 })
+    })
+
+    it('returns no cards when the user has no goals', async () => {
+        const other = await insertTestUser(t.db)
+        expect(await dossiers.listGoalCards(other.id, {}, t.db)).toEqual([])
+    })
+})
+
 describe('pickNextStep', () => {
     it('falls back to the first pending milestone, then null', async () => {
         const m = await goals.addMilestone(user.id, goal.id, { title: 'M' }, opts)

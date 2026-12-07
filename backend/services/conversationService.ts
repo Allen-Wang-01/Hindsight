@@ -181,10 +181,12 @@ async function runInSession(
 ): Promise<SendMessageResult> {
     const model = opts.model ?? DEFAULT_MODEL
 
-    const priorMessages = await messageRepo.listBySession(session.id, db)
-    const refreshed = await refreshWorkingSet(userId, session.workingSet, db)
-    const activeGoals = await loadActiveGoals(userId, db)
-    const proposals = await loadProposals(userId, session.id, db)
+    const [priorMessages, refreshed, activeGoals, proposals] = await Promise.all([
+        messageRepo.listBySession(session.id, db),
+        refreshWorkingSet(userId, session.workingSet, db),
+        loadActiveGoals(userId, db),
+        loadProposals(userId, session.id, db),
+    ])
     const history = renderHistory(priorMessages)
     const workingSetText = renderWorkingSet(refreshed.entries)
 
@@ -273,6 +275,10 @@ async function runInSession(
     const finish = async (turns: TurnRecord[], content: string, stopReason: string, cutOff: MessageTurn | null = null) => {
         const savedTurns: MessageTurn[] = turns.map((t) => ({ turn: t.turn, text: t.text }))
         if (cutOff) savedTurns.push(cutOff)
+        const [loaded, workingSet] = await Promise.all([
+            loadedGoals(userId, refreshed.entries, turns, db),
+            updatedWorkingSet(userId, refreshed.entries, turns, db),
+        ])
         await messageRepo.insertAssistantMessage(
             {
                 sessionId: session.id,
@@ -280,15 +286,16 @@ async function runInSession(
                 runId,
                 turns: savedTurns,
                 stopReason,
-                loadedGoals: await loadedGoals(userId, refreshed.entries, turns, db),
+                loadedGoals: loaded,
                 occurredAt: now(),
             },
             toolCallRows(turns, callTimes),
             db,
         )
-        const workingSet = await updatedWorkingSet(userId, refreshed.entries, turns, db)
-        await sessionRepo.updateWorkingSet(session.id, workingSet, db)
-        await sessionRepo.touch(session.id, now(), db)
+        await Promise.all([
+            sessionRepo.updateWorkingSet(session.id, workingSet, db),
+            sessionRepo.touch(session.id, now(), db),
+        ])
 
         const jobs = opts.jobs ?? memoryJobs
         const written = turns

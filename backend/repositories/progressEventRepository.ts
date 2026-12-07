@@ -37,6 +37,17 @@ export async function lastOccurredAt(goalId: string, db: Db = pg): Promise<Date 
     return row?.value ?? null
 }
 
+/** lastOccurredAt for several goals in one query; goals with no progress are absent. */
+export async function lastOccurredAtByGoalIds(goalIds: string[], db: Db = pg): Promise<Map<string, Date>> {
+    if (goalIds.length === 0) return new Map()
+    const rows = await db
+        .select({ goalId: progressEvents.goalId, value: max(progressEvents.occurredAt) })
+        .from(progressEvents)
+        .where(inArray(progressEvents.goalId, goalIds))
+        .groupBy(progressEvents.goalId)
+    return new Map(rows.flatMap((r) => (r.value ? [[r.goalId, r.value] as const] : [])))
+}
+
 /** Events per goal for the user since `since`; goals with none are absent. */
 export async function countByUserSince(userId: string, since: Date, db: Db = pg): Promise<Map<string, number>> {
     const rows = await db

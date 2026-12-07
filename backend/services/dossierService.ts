@@ -42,14 +42,16 @@ export function pickNextStep(openTodos: Todo[], milestones: Milestone[]): NextSt
 export async function getDossier(userId: string, goalId: string, db: Db = pg): Promise<GoalDossier> {
     return db.transaction(
         async (tx) => {
-            const goal = await goalRepo.findById(userId, goalId, tx)
+            // Sent together; child rows are discarded unless the goal belongs to the user.
+            const [goal, milestones, openTodos, openBlockers, recentProgress, lastProgressAt] = await Promise.all([
+                goalRepo.findById(userId, goalId, tx),
+                milestoneRepo.listByGoal(goalId, tx),
+                todoRepo.listByGoal(goalId, { status: 'open' }, tx),
+                blockerRepo.listByGoal(goalId, { status: 'open' }, tx),
+                progressRepo.listUnsummarized(goalId, { limit: RECENT_PROGRESS_LIMIT }, tx),
+                progressRepo.lastOccurredAt(goalId, tx),
+            ])
             if (!goal) throw new NotFoundError('goal', goalId)
-
-            const milestones = await milestoneRepo.listByGoal(goal.id, tx)
-            const openTodos = await todoRepo.listByGoal(goal.id, { status: 'open' }, tx)
-            const openBlockers = await blockerRepo.listByGoal(goal.id, { status: 'open' }, tx)
-            const recentProgress = await progressRepo.listUnsummarized(goal.id, { limit: RECENT_PROGRESS_LIMIT }, tx)
-            const lastProgressAt = await progressRepo.lastOccurredAt(goal.id, tx)
             return {
                 goal,
                 version: goal.version,
@@ -80,26 +82,51 @@ export interface GoalCard {
     openBlockerCount: number
 }
 
-/** One card per goal, newest goal first. Reads each goal's dossier. */
+/** One card per goal, newest goal first. Child rows for all goals come from one query per table. */
 export async function listGoalCards(
     userId: string,
     opts: { lifecycle?: Goal['lifecycle'] } = {},
     db: Db = pg,
 ): Promise<GoalCard[]> {
     const goals = await goalRepo.listByUser(userId, opts, db)
-    const cards: GoalCard[] = []
-    for (const goal of goals) {
-        const dossier = await getDossier(userId, goal.id, db)
-        cards.push({
-            goal: dossier.goal,
-            status: dossier.status,
-            milestoneProgress: dossier.milestoneProgress,
-            nextStep: dossier.nextStep,
-            lastProgressAt: dossier.lastProgressAt,
-            openBlockerCount: dossier.openBlockers.length,
-        })
+    const ids = goals.map((g) => g.id)
+    const [milestones, openTodos, openBlockers, lastProgress] = await Promise.all([
+        milestoneRepo.listByGoalIds(ids, db),
+        todoRepo.listByGoalIds(ids, { status: 'open' }, db),
+        blockerRepo.listByGoalIds(ids, { status: 'open' }, db),
+        progressRepo.lastOccurredAtByGoalIds(ids, db),
+    ])
+    const milestonesOf = groupByGoal(milestones)
+    const todosOf = groupByGoal(openTodos)
+    const blockersOf = groupByGoal(openBlockers)
+    const at = now()
+
+    return goals.map((goal) => {
+        const goalMilestones = milestonesOf.get(goal.id) ?? []
+        const lastProgressAt = lastProgress.get(goal.id) ?? null
+        return {
+            goal,
+            status: computeStatus({ goal, milestones: goalMilestones, lastProgressAt, now: at }),
+            milestoneProgress: {
+                done: goalMilestones.filter((m) => m.status === 'done').length,
+                total: goalMilestones.length,
+            },
+            nextStep: pickNextStep(todosOf.get(goal.id) ?? [], goalMilestones),
+            lastProgressAt,
+            openBlockerCount: blockersOf.get(goal.id)?.length ?? 0,
+        }
+    })
+}
+
+/** Rows grouped by goal id, keeping their order. */
+export function groupByGoal<T extends { goalId: string }>(rows: T[]): Map<string, T[]> {
+    const groups = new Map<string, T[]>()
+    for (const row of rows) {
+        const list = groups.get(row.goalId)
+        if (list) list.push(row)
+        else groups.set(row.goalId, [row])
     }
-    return cards
+    return groups
 }
 
 /** The dossier plus completed todos, for the goal detail page. */

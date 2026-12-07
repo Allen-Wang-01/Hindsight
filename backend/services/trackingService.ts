@@ -280,14 +280,12 @@ export async function getWeekOverview(userId: string, db: Db = pg): Promise<Week
     const { start, end } = weekOf(today)
     const weekStartAt = new Date(`${start}T00:00:00Z`)
 
-    const weekTodos = await todoRepo.listForWeekByUser(userId, { dueBy: end, completedSince: weekStartAt }, db)
-    const milestones = await milestoneRepo.listDueByUser(
-        userId,
-        { dueBy: addDays(today, UPCOMING_MILESTONE_DAYS) },
-        db,
-    )
-    const counts = await progressRepo.countByUserSince(userId, weekStartAt, db)
-    const cards = await listGoalCards(userId, { lifecycle: 'active' }, db)
+    const [weekTodos, milestones, counts, cards] = await Promise.all([
+        todoRepo.listForWeekByUser(userId, { dueBy: end, completedSince: weekStartAt }, db),
+        milestoneRepo.listDueByUser(userId, { dueBy: addDays(today, UPCOMING_MILESTONE_DAYS) }, db),
+        progressRepo.countByUserSince(userId, weekStartAt, db),
+        listGoalCards(userId, { lifecycle: 'active' }, db),
+    ])
 
     return {
         weekStart: start,

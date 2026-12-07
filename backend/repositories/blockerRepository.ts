@@ -1,6 +1,6 @@
 // Scoped by goalId; callers verify goal ownership first.
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { blockers, type Blocker, type BlockerStatus, type NewBlocker } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
@@ -31,6 +31,22 @@ export async function listByGoal(
     db: Db = pg,
 ): Promise<Blocker[]> {
     const conditions = [eq(blockers.goalId, goalId)]
+    if (opts.status) conditions.push(eq(blockers.status, opts.status))
+    return db
+        .select()
+        .from(blockers)
+        .where(and(...conditions))
+        .orderBy(desc(blockers.lastSeenAt))
+}
+
+/** listByGoal for several goals in one query; each goal's rows keep listByGoal's order. */
+export async function listByGoalIds(
+    goalIds: string[],
+    opts: { status?: BlockerStatus } = {},
+    db: Db = pg,
+): Promise<Blocker[]> {
+    if (goalIds.length === 0) return []
+    const conditions = [inArray(blockers.goalId, goalIds)]
     if (opts.status) conditions.push(eq(blockers.status, opts.status))
     return db
         .select()

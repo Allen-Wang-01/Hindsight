@@ -1,6 +1,6 @@
 // Scoped by goalId; callers verify goal ownership first. Queries with ByUser in the name filter by the goal's owner.
 import { randomUUID } from 'node:crypto'
-import { and, asc, eq, lte, max } from 'drizzle-orm'
+import { and, asc, eq, inArray, lte, max } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { goals, milestones, type Milestone, type NewMilestone } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
@@ -30,6 +30,16 @@ export async function listByGoal(goalId: string, db: Db = pg): Promise<Milestone
         .select()
         .from(milestones)
         .where(eq(milestones.goalId, goalId))
+        .orderBy(asc(milestones.position), asc(milestones.createdAt))
+}
+
+/** listByGoal for several goals in one query; each goal's rows keep listByGoal's order. */
+export async function listByGoalIds(goalIds: string[], db: Db = pg): Promise<Milestone[]> {
+    if (goalIds.length === 0) return []
+    return db
+        .select()
+        .from(milestones)
+        .where(inArray(milestones.goalId, goalIds))
         .orderBy(asc(milestones.position), asc(milestones.createdAt))
 }
 

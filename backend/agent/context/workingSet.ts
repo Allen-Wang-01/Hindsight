@@ -22,27 +22,28 @@ export async function refreshWorkingSet(
     entries: WorkingSetEntry[],
     db: Db = pg,
 ): Promise<RefreshResult> {
-    const refreshed: string[] = []
-    const dropped: string[] = []
-    const next: WorkingSetEntry[] = []
-
-    for (const entry of entries) {
-        try {
-            const version = await getDossierVersion(userId, entry.goalId, db)
-            if (version === entry.version) {
-                next.push(entry)
-                continue
+    const results = await Promise.all(
+        entries.map(async (entry): Promise<{ entry: WorkingSetEntry; refreshed: boolean } | null> => {
+            try {
+                const version = await getDossierVersion(userId, entry.goalId, db)
+                if (version === entry.version) return { entry, refreshed: false }
+                const dossier = await getDossier(userId, entry.goalId, db)
+                return {
+                    entry: { goalId: entry.goalId, version: dossier.version, rendered: renderDossier(dossier) },
+                    refreshed: true,
+                }
+            } catch (err) {
+                if (!(err instanceof NotFoundError)) throw err
+                return null
             }
-            const dossier = await getDossier(userId, entry.goalId, db)
-            next.push({ goalId: entry.goalId, version: dossier.version, rendered: renderDossier(dossier) })
-            refreshed.push(entry.goalId)
-        } catch (err) {
-            if (!(err instanceof NotFoundError)) throw err
-            dropped.push(entry.goalId)
-        }
-    }
+        }),
+    )
 
-    return { entries: next, refreshed, dropped }
+    return {
+        entries: results.flatMap((r) => (r ? [r.entry] : [])),
+        refreshed: results.flatMap((r) => (r?.refreshed ? [r.entry.goalId] : [])),
+        dropped: entries.filter((_, i) => results[i] === null).map((e) => e.goalId),
+    }
 }
 
 /** Puts the entry last (most recently used), replacing any older copy, and evicts from the front. */

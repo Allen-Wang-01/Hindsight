@@ -8,6 +8,7 @@ import * as blockerRepo from '../../repositories/blockerRepository.js'
 import * as goalRepo from '../../repositories/goalRepository.js'
 import * as milestoneRepo from '../../repositories/milestoneRepository.js'
 import * as progressRepo from '../../repositories/progressEventRepository.js'
+import { groupByGoal } from '../../services/dossierService.js'
 import { describeReason } from '../dossierRender.js'
 
 export const ACTIVE_GOALS_LIMIT = 20
@@ -30,21 +31,28 @@ export interface ActiveGoalsContext {
 /** Newest active goals first, up to ACTIVE_GOALS_LIMIT. */
 export async function loadActiveGoals(userId: string, db: Db = pg): Promise<ActiveGoalsContext> {
     const active = await goalRepo.listByUser(userId, { lifecycle: 'active' }, db)
+    const listed = active.slice(0, ACTIVE_GOALS_LIMIT)
+    const ids = listed.map((g) => g.id)
+    const [milestones, lastProgress, blockers] = await Promise.all([
+        milestoneRepo.listByGoalIds(ids, db),
+        progressRepo.lastOccurredAtByGoalIds(ids, db),
+        blockerRepo.listByGoalIds(ids, { status: 'open' }, db),
+    ])
+    const milestonesOf = groupByGoal(milestones)
+    const blockersOf = groupByGoal(blockers)
     const at = now()
-    const goals = await Promise.all(
-        active.slice(0, ACTIVE_GOALS_LIMIT).map(async (goal): Promise<ActiveGoal> => {
-            const [milestones, lastProgressAt, blockers] = await Promise.all([
-                milestoneRepo.listByGoal(goal.id, db),
-                progressRepo.lastOccurredAt(goal.id, db),
-                blockerRepo.listByGoal(goal.id, { status: 'open' }, db),
-            ])
-            return {
-                goalId: goal.id,
-                title: goal.title,
-                type: goal.type,
-                status: computeStatus({ goal, milestones, lastProgressAt, now: at }),
-                openBlockers: blockers.map((b) => b.title),
-            }
+    const goals = listed.map(
+        (goal): ActiveGoal => ({
+            goalId: goal.id,
+            title: goal.title,
+            type: goal.type,
+            status: computeStatus({
+                goal,
+                milestones: milestonesOf.get(goal.id) ?? [],
+                lastProgressAt: lastProgress.get(goal.id) ?? null,
+                now: at,
+            }),
+            openBlockers: (blockersOf.get(goal.id) ?? []).map((b) => b.title),
         }),
     )
     return { goals, totalActive: active.length, text: renderActiveGoals(goals, active.length, at) }
