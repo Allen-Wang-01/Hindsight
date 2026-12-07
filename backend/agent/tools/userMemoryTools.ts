@@ -24,7 +24,10 @@ const kind: JsonSchema = {
 }
 const content: JsonSchema = {
     type: 'string',
-    description: `One short sentence, at most ${userMemory.MAX_CONTENT_LENGTH} characters, in the user's language.`,
+    description:
+        `One short statement in your own words, at most ${userMemory.MAX_CONTENT_LENGTH} characters, in the user's ` +
+        'language. It must make sense on its own, has no "I" or "the user" as subject, keeps numbers, dates and ' +
+        'names, and adds nothing the user did not say. Example: "Studies best in the morning".',
 }
 const validUntil: JsonSchema = {
     type: ['string', 'null'],
