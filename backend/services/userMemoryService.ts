@@ -11,6 +11,7 @@ import type { Db } from '../db/types.js'
 import { toUtcDateString } from '../domain/dates.js'
 import { now } from '../lib/clock.js'
 import type { ActivityCursor } from '../repositories/activityRepository.js'
+import * as sessionRepo from '../repositories/sessionRepository.js'
 import * as repo from '../repositories/userMemoryRepository.js'
 import { DomainValidationError, NotFoundError } from './errors.js'
 import type { Source } from './goalMutation.js'
@@ -18,6 +19,8 @@ import { requireDate } from './validate.js'
 
 export const MAX_VALID_MEMORIES = 50
 export const MAX_CONTENT_LENGTH = 300
+export const DEFAULT_CHANGES_LIMIT = 30
+export const MAX_CHANGES_LIMIT = 100
 
 // Display order: preferences, facts, then current context.
 const KIND_ORDER: UserMemoryKind[] = ['preference', 'fact', 'context']
@@ -48,6 +51,14 @@ export interface PanelMemories {
     valid: UserMemory[]
     expired: UserMemory[]
     archived: UserMemory[]
+    /** Titles of the conversations the memories came from. */
+    sessionTitles: Map<string, string | null>
+}
+
+export interface UserMemoryChangePage {
+    items: UserMemoryChange[]
+    nextCursor: ActivityCursor | null
+    sessionTitles: Map<string, string | null>
 }
 
 function today(): string {
@@ -114,6 +125,10 @@ async function requireMemory(userId: string, memoryId: string, tx: Db): Promise<
     return memory
 }
 
+function sessionIdsOf(rows: { sourceSessionId: string | null }[]): string[] {
+    return [...new Set(rows.map((r) => r.sourceSessionId).filter((id): id is string => id !== null))]
+}
+
 function sourceColumns(source: Source | undefined) {
     return { sourceSessionId: source?.sessionId ?? null, sourceRunId: source?.runId ?? null }
 }
@@ -131,6 +146,7 @@ export async function listForPanel(userId: string, db: Db = pg): Promise<PanelMe
         valid: rows.filter((m) => isValidOn(m, day)),
         expired: rows.filter((m) => m.status === 'active' && !isValidOn(m, day)),
         archived: rows.filter((m) => m.status === 'archived'),
+        sessionTitles: await sessionRepo.listTitles(userId, sessionIdsOf(rows), db),
     }
 }
 
@@ -294,10 +310,14 @@ export async function deleteByUser(userId: string, memoryId: string, opts: { db?
     })
 }
 
+/** Changes newest first; limit defaults to 30 and is capped at 100. */
 export async function listChanges(
     userId: string,
-    opts: { limit: number; cursor?: ActivityCursor },
+    opts: { limit?: number; cursor?: ActivityCursor } = {},
     db: Db = pg,
-): Promise<{ items: UserMemoryChange[]; nextCursor: ActivityCursor | null }> {
-    return repo.listChangesPage(userId, opts, db)
+): Promise<UserMemoryChangePage> {
+    const limit = Math.min(Math.max(opts.limit ?? DEFAULT_CHANGES_LIMIT, 1), MAX_CHANGES_LIMIT)
+    const page = await repo.listChangesPage(userId, { limit, ...(opts.cursor ? { cursor: opts.cursor } : {}) }, db)
+    const sessionTitles = await sessionRepo.listTitles(userId, sessionIdsOf(page.items), db)
+    return { ...page, sessionTitles }
 }

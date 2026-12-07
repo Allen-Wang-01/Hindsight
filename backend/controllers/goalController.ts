@@ -2,11 +2,10 @@
 import type { Request, Response } from 'express'
 import { GOAL_LIFECYCLES, type GoalLifecycle } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
-import type { ActivityCursor } from '../repositories/activityRepository.js'
 import { getGoalDetail, listGoalCards } from '../services/dossierService.js'
 import { getGoalMemory, listMemoryChanges } from '../services/memoryService.js'
 import { completeTodo, getActivity, reopenTodo } from '../services/trackingService.js'
-import { paramOf, requireUserId, sendServiceError } from './httpHelpers.js'
+import { encodeCursor, paramOf, readPageQuery, requireUserId, sendServiceError } from './httpHelpers.js'
 import { proposalView } from './proposalView.js'
 import { memoryJobs } from '../services/memoryUpkeep.js'
 
@@ -23,22 +22,6 @@ export interface GoalController {
     getMemory: Handler
     getMemoryChanges: Handler
     setTodoStatus: Handler
-}
-
-/** Activity cursors travel as opaque base64url JSON. */
-export function encodeCursor(cursor: ActivityCursor): string {
-    return Buffer.from(JSON.stringify({ t: cursor.occurredAt.toISOString(), id: cursor.id })).toString('base64url')
-}
-
-export function decodeCursor(raw: string): ActivityCursor | null {
-    try {
-        const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as { t?: unknown; id?: unknown }
-        if (typeof parsed.t !== 'string' || typeof parsed.id !== 'string') return null
-        const occurredAt = new Date(parsed.t)
-        return Number.isNaN(occurredAt.getTime()) ? null : { occurredAt, id: parsed.id }
-    } catch {
-        return null
-    }
 }
 
 export function createGoalController(deps: GoalControllerDeps = {}): GoalController {
@@ -74,24 +57,13 @@ export function createGoalController(deps: GoalControllerDeps = {}): GoalControl
             const userId = requireUserId(req, res)
             if (!userId) return
 
-            const rawCursor = req.query['cursor']
-            let cursor: ActivityCursor | undefined
-            if (typeof rawCursor === 'string' && rawCursor.length > 0) {
-                const decoded = decodeCursor(rawCursor)
-                if (!decoded) {
-                    res.status(400).json({ error: 'Invalid cursor' })
-                    return
-                }
-                cursor = decoded
-            }
-            const rawLimit = req.query['limit']
-            const limit = typeof rawLimit === 'string' ? Number.parseInt(rawLimit, 10) : NaN
-
+            const pageQuery = readPageQuery(req, res)
+            if (!pageQuery) return
             try {
                 const page = await getActivity(
                     userId,
                     paramOf(req, 'goalId') ?? '',
-                    { ...(Number.isFinite(limit) ? { limit } : {}), ...(cursor ? { cursor } : {}) },
+                    pageQuery,
                     db,
                 )
                 res.json({
@@ -124,23 +96,13 @@ export function createGoalController(deps: GoalControllerDeps = {}): GoalControl
         async getMemoryChanges(req, res) {
             const userId = requireUserId(req, res)
             if (!userId) return
-            const rawCursor = req.query['cursor']
-            let cursor: ActivityCursor | undefined
-            if (typeof rawCursor === 'string' && rawCursor.length > 0) {
-                const decoded = decodeCursor(rawCursor)
-                if (!decoded) {
-                    res.status(400).json({ error: 'Invalid cursor' })
-                    return
-                }
-                cursor = decoded
-            }
-            const rawLimit = req.query['limit']
-            const limit = typeof rawLimit === 'string' ? Number.parseInt(rawLimit, 10) : NaN
+            const pageQuery = readPageQuery(req, res)
+            if (!pageQuery) return
             try {
                 const page = await listMemoryChanges(
                     userId,
                     paramOf(req, 'goalId') ?? '',
-                    { ...(Number.isFinite(limit) ? { limit } : {}), ...(cursor ? { cursor } : {}) },
+                    pageQuery,
                     db,
                 )
                 res.json({
