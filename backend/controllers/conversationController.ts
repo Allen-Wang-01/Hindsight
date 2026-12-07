@@ -29,8 +29,10 @@ import * as messageRepo from '../repositories/messageRepository.js'
 import * as proposalRepo from '../repositories/proposalRepository.js'
 import * as sessionRepo from '../repositories/sessionRepository.js'
 import {
+    deleteSession as deleteConversation,
     discardPreparedMessage,
     prepareMessage,
+    renameSession as renameConversation,
     runPreparedMessage,
 } from '../services/conversationService.js'
 import type { PreparedMessage } from '../services/conversationService.js'
@@ -38,7 +40,7 @@ import { ConversationRunError, DomainValidationError, NotFoundError, SessionBusy
 import { generateTitle, needsReply } from '../services/sessionTitleService.js'
 import type { TitleClient } from '../services/sessionTitleService.js'
 import { createLogger } from '../utils/logger.js'
-import { paramOf, userIdOf } from './httpHelpers.js'
+import { paramOf, sendServiceError, userIdOf } from './httpHelpers.js'
 import { proposalView } from './proposalView.js'
 
 const titleLog = createLogger('session-title')
@@ -78,6 +80,8 @@ export interface ConversationController {
     getConfig: Handler
     listSessions: Handler
     getSession: Handler
+    renameSession: Handler
+    deleteSession: Handler
     sendMessage: Handler
     streamRun: Handler
     cancelRun: Handler
@@ -195,6 +199,52 @@ export function createConversationController(deps: ConversationControllerDeps = 
                     createdAt: s.createdAt,
                 })),
             })
+        },
+
+        /** PATCH /api/conversations/:sessionId  Body: { title } */
+        async renameSession(req, res) {
+            const userId = userIdOf(req)
+            if (!userId) {
+                res.status(401).json({ error: 'Not authenticated' })
+                return
+            }
+            const title = (req.body as { title?: unknown } | undefined)?.title
+            if (typeof title !== 'string') {
+                res.status(400).json({ error: 'title must be a string' })
+                return
+            }
+            try {
+                const session = await renameConversation(userId, paramOf(req, 'sessionId') ?? '', title, deps.db)
+                res.json({
+                    session: {
+                        id: session.id,
+                        title: session.title,
+                        lastMessageAt: session.lastMessageAt,
+                        createdAt: session.createdAt,
+                    },
+                })
+            } catch (err) {
+                if (!sendServiceError(res, err)) throw err
+            }
+        },
+
+        /** DELETE /api/conversations/:sessionId: permanent; refused while a run is answering. */
+        async deleteSession(req, res) {
+            const userId = userIdOf(req)
+            if (!userId) {
+                res.status(401).json({ error: 'Not authenticated' })
+                return
+            }
+            try {
+                await deleteConversation(userId, paramOf(req, 'sessionId') ?? '', deps.db)
+                res.status(204).end()
+            } catch (err) {
+                if (err instanceof SessionBusyError) {
+                    res.status(409).json({ error: 'This conversation is still replying' })
+                    return
+                }
+                if (!sendServiceError(res, err)) throw err
+            }
         },
 
         /** GET /api/conversations/:sessionId */

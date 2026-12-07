@@ -60,6 +60,42 @@ export async function touch(sessionId: string, lastMessageAt: Date, db: Db = pg)
     await db.update(sessions).set({ lastMessageAt }).where(eq(sessions.id, sessionId))
 }
 
+/** Sets the title the user chose, replacing any. Returns the session, or undefined if not found. */
+export async function rename(userId: string, sessionId: string, title: string, db: Db = pg): Promise<Session | undefined> {
+    const [row] = await db
+        .update(sessions)
+        .set({ title })
+        .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
+        .returning()
+    return row
+}
+
+/**
+ * Deletes the session unless a run holds it (a lock older than the TTL does not count).
+ * Messages, tool calls and the summary embedding go with it through foreign keys.
+ */
+export async function deleteIdle(
+    userId: string,
+    sessionId: string,
+    db: Db = pg,
+): Promise<'deleted' | 'busy' | 'not_found'> {
+    const rows = await db
+        .delete(sessions)
+        .where(
+            and(
+                eq(sessions.id, sessionId),
+                eq(sessions.userId, userId),
+                or(
+                    isNull(sessions.activeRunId),
+                    lt(sessions.activeRunStartedAt, sql`now() - make_interval(mins => ${RUN_LOCK_TTL_MINUTES})`),
+                ),
+            ),
+        )
+        .returning({ id: sessions.id })
+    if (rows.length > 0) return 'deleted'
+    return (await findById(userId, sessionId, db)) ? 'busy' : 'not_found'
+}
+
 /** Sets the title only if the session has none. Returns whether it was written. */
 export async function setTitle(sessionId: string, title: string, db: Db = pg): Promise<boolean> {
     const rows = await db

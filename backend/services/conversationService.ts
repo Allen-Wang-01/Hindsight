@@ -30,6 +30,7 @@ import * as goalRepo from '../repositories/goalRepository.js'
 import * as messageRepo from '../repositories/messageRepository.js'
 import * as sessionRepo from '../repositories/sessionRepository.js'
 import { getDossier } from './dossierService.js'
+import { TITLE_MAX_CHARS } from './sessionTitleService.js'
 import { ConversationRunError, DomainValidationError, NotFoundError, SessionBusyError } from './errors.js'
 
 export interface SendMessageOptions {
@@ -148,6 +149,25 @@ export async function runPreparedMessage(
 export async function discardPreparedMessage(prepared: PreparedMessage, db: Db = pg): Promise<void> {
     await sessionRepo.releaseRun(prepared.session.id, prepared.runId, db)
     if (prepared.isNewSession) await sessionRepo.deleteEmpty(prepared.session.id, db)
+}
+
+/** Renames a conversation. The title is trimmed, non-empty and at most TITLE_MAX_CHARS characters. */
+export async function renameSession(userId: string, sessionId: string, title: string, db: Db = pg): Promise<Session> {
+    const trimmed = title.trim()
+    if (trimmed.length === 0) throw new DomainValidationError('invalid_title', 'title must not be empty')
+    if (Array.from(trimmed).length > TITLE_MAX_CHARS) {
+        throw new DomainValidationError('invalid_title', `title must be at most ${TITLE_MAX_CHARS} characters`)
+    }
+    const session = await sessionRepo.rename(userId, sessionId, trimmed, db)
+    if (!session) throw new NotFoundError('session', sessionId)
+    return session
+}
+
+/** Deletes a conversation for good, unless a run is answering in it (SessionBusyError). */
+export async function deleteSession(userId: string, sessionId: string, db: Db = pg): Promise<void> {
+    const outcome = await sessionRepo.deleteIdle(userId, sessionId, db)
+    if (outcome === 'not_found') throw new NotFoundError('session', sessionId)
+    if (outcome === 'busy') throw new SessionBusyError(sessionId)
 }
 
 async function startSession(userId: string, runId: string, preloadGoalIds: string[], db: Db): Promise<Session> {

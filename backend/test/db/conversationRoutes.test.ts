@@ -9,7 +9,16 @@ import request from 'supertest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SILENT_LOGGER, type AgentClient } from '../../agent/loop.js'
 import type { AgentSseEvent } from '../../agent/sseEvents.js'
-import { sessions, type User } from '../../db/schema/index.js'
+import {
+    EMBEDDING_DIMENSIONS,
+    evidenceEmbeddings,
+    goalProposals,
+    messages,
+    messageToolCalls,
+    progressEvents,
+    sessions,
+    type User,
+} from '../../db/schema/index.js'
 import type { TitleClient } from '../../services/sessionTitleService.js'
 import { createFakeAgentClient, type ScriptedTurn } from '../helpers/fakeAgentClient.js'
 import { createTestDb, insertTestUser, type TestDb } from '../helpers/testDb.js'
@@ -24,6 +33,9 @@ const { createConversationRouter } = await import('../../routes/conversations.js
 const registry = await import('../../agent/runRegistry.js')
 const conversations = await import('../../services/conversationService.js')
 const sessionRepo = await import('../../repositories/sessionRepository.js')
+const evidenceRepo = await import('../../repositories/evidenceRepository.js')
+const userMemory = await import('../../services/userMemoryService.js')
+const { summarizeSession } = await import('../../services/sessionSummaryService.js')
 
 let t: TestDb
 let user: User
@@ -42,9 +54,10 @@ const client: AgentClient = {
     },
 }
 
-/** Title calls answer with `titleAnswer`, or throw it when it is an Error. */
+/** Title calls answer with `titleAnswer`, or throw it when it is an Error; they also wait for `gate`. */
 let titleAnswer: string | Error = 'A title'
 const titleCreate = vi.fn<TitleClient['responses']['create']>(async () => {
+    if (gate) await gate
     if (titleAnswer instanceof Error) throw titleAnswer
     return { output_text: titleAnswer }
 })
@@ -443,5 +456,153 @@ describe('discardPreparedMessage', () => {
         await conversations.discardPreparedMessage(second, t.db)
         const [row] = await t.db.select().from(sessions).where(eq(sessions.id, first.session.id))
         expect(row?.activeRunId).toBeNull()
+    })
+})
+
+function patchTitle(sessionId: string, body: Record<string, unknown>, as: User = user) {
+    return request(app).patch(`/api/conversations/${sessionId}`).set('Authorization', bearer(as)).send(body)
+}
+
+function remove(sessionId: string, as: User = user) {
+    return request(app).delete(`/api/conversations/${sessionId}`).set('Authorization', bearer(as))
+}
+
+/** A finished conversation that created a goal, recorded progress and remembered something. */
+async function finishedConversation() {
+    setScript([
+        { calls: [CREATE_GOAL] },
+        {
+            calls: [
+                { name: 'remember', args: { kind: 'preference', content: 'Studies best in the morning' } },
+            ],
+        },
+        { text: 'Done.' },
+    ])
+    const res = await post({ text: 'I want to pass JLPT N3, and I study best in the morning' })
+    await streamEvents(res.body.runId)
+    return res.body.sessionId as string
+}
+
+describe('PATCH /:sessionId', () => {
+    it('renames, trims, and keeps the name over a later generated title', async () => {
+        let release!: () => void
+        gate = new Promise<void>((resolve) => {
+            release = resolve
+        })
+        setScript([{ text: 'Sure.' }])
+        const res = await post({ text: 'Plan my study week' })
+        const renamed = await patchTitle(res.body.sessionId, { title: '  My week  ' })
+        expect(renamed.status).toBe(200)
+        expect(renamed.body.session).toMatchObject({ id: res.body.sessionId, title: 'My week' })
+        release()
+
+        // The generated title arrives after the rename and is not written.
+        const events = await streamEvents(res.body.runId)
+        expect(events.some((e) => e.type === 'session_title')).toBe(false)
+        expect((await get(`/${res.body.sessionId}`)).body.session.title).toBe('My week')
+    })
+
+    it('rejects empty, too long and non-string titles, and other users', async () => {
+        setScript([{ text: 'Sure.' }])
+        const res = await post({ text: 'Plan my study week' })
+        await streamEvents(res.body.runId)
+        const id = res.body.sessionId as string
+
+        expect((await patchTitle(id, { title: '   ' })).body).toMatchObject({ code: 'invalid_title' })
+        expect((await patchTitle(id, { title: 'x'.repeat(61) })).status).toBe(400)
+        expect((await patchTitle(id, { title: 'x'.repeat(60) })).status).toBe(200)
+        expect((await patchTitle(id, { title: 5 })).status).toBe(400)
+        expect((await patchTitle(id, { title: 'Mine' }, other)).status).toBe(404)
+        expect((await patchTitle('missing', { title: 'Mine' })).status).toBe(404)
+    })
+})
+
+describe('DELETE /:sessionId', () => {
+    it('deletes messages, tool calls and the summary embedding, and keeps goal data and memories', async () => {
+        const sessionId = await finishedConversation()
+        await evidenceRepo.upsert(
+            {
+                userId: user.id,
+                kind: 'session_summary',
+                sourceId: sessionId,
+                sessionId,
+                goalId: null,
+                content: 'Set up JLPT N3.',
+                embedding: Array.from({ length: EMBEDDING_DIMENSIONS }, () => 0.01),
+                occurredAt: new Date(),
+            },
+            t.db,
+        )
+
+        expect((await remove(sessionId)).status).toBe(204)
+
+        expect(await sessionCount()).toBe(0)
+        expect(await t.db.select().from(messages).where(eq(messages.sessionId, sessionId))).toHaveLength(0)
+        expect(await t.db.select().from(messageToolCalls).where(eq(messageToolCalls.sessionId, sessionId))).toHaveLength(0)
+        expect(await t.db.select().from(evidenceEmbeddings)).toHaveLength(0)
+
+        const [memory] = await userMemory.listActive(user.id, t.db)
+        expect(memory).toMatchObject({ content: 'Studies best in the morning', sourceSessionId: sessionId })
+        const goals = await t.db.query.goals.findMany()
+        expect(goals.map((g) => g.title)).toEqual(['JLPT N3'])
+
+        expect((await get(`/${sessionId}`)).status).toBe(404)
+        expect((await remove(sessionId)).status).toBe(404)
+        expect(await summarizeSession(user.id, sessionId, { db: t.db, trace: false })).toBe('skipped')
+    })
+
+    it('keeps progress and pending proposals made in the conversation', async () => {
+        setScript([
+            { calls: [CREATE_GOAL] },
+            { text: 'Created.' },
+        ])
+        const first = await post({ text: 'I want to pass JLPT N3' })
+        await streamEvents(first.body.runId)
+        const [goal] = await t.db.query.goals.findMany()
+
+        setScript([
+            {
+                calls: [
+                    { name: 'record_progress', args: { goal_id: goal!.id, summary: 'Studied kanji' } },
+                    { name: 'update_goal', args: { goal_id: goal!.id, due_date: '2027-12-01' } },
+                ],
+            },
+            { text: 'Recorded; the new date waits for you.' },
+        ])
+        const second = await post({ sessionId: first.body.sessionId, text: 'Studied kanji; move the exam to December' })
+        await streamEvents(second.body.runId)
+
+        expect((await remove(first.body.sessionId)).status).toBe(204)
+        const progress = await t.db.select().from(progressEvents).where(eq(progressEvents.goalId, goal!.id))
+        expect(progress.map((p) => p.summary)).toContain('Studied kanji')
+        const [proposal] = await t.db.select().from(goalProposals)
+        expect(proposal).toMatchObject({ status: 'pending', sessionId: first.body.sessionId })
+    })
+
+    it('refuses while a run is answering, and other users get 404', async () => {
+        let release!: () => void
+        gate = new Promise<void>((resolve) => {
+            release = resolve
+        })
+        setScript([{ text: 'Thinking.' }])
+        const res = await post({ text: 'Plan my study week' })
+
+        expect((await remove(res.body.sessionId)).status).toBe(409)
+        release()
+        await streamEvents(res.body.runId)
+
+        expect((await remove(res.body.sessionId, other)).status).toBe(404)
+        expect((await remove(res.body.sessionId)).status).toBe(204)
+    })
+
+    it('deletes a session whose run lock went stale', async () => {
+        setScript([{ text: 'Sure.' }])
+        const res = await post({ text: 'Plan my study week' })
+        await streamEvents(res.body.runId)
+        await t.db
+            .update(sessions)
+            .set({ activeRunId: 'stuck', activeRunStartedAt: new Date(Date.now() - 11 * 60 * 1000) })
+            .where(eq(sessions.id, res.body.sessionId))
+        expect((await remove(res.body.sessionId)).status).toBe(204)
     })
 })

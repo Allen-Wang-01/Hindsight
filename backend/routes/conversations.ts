@@ -16,6 +16,8 @@ export function createConversationRouter(deps: ConversationControllerDeps = {}):
     router.get('/runs/:runId/stream', agentStreamRateLimiter, c.streamRun)
     router.delete('/runs/:runId', apiRateLimiter, c.cancelRun)
     router.get('/:sessionId', apiRateLimiter, c.getSession)
+    router.patch('/:sessionId', apiRateLimiter, c.renameSession)
+    router.delete('/:sessionId', apiRateLimiter, c.deleteSession)
 
     return router
 }
