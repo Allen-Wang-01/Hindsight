@@ -1,9 +1,9 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { NavLink } from 'react-router-dom'
 import { conversationKeys, listConversations } from '../../api/conversations'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import type { ConversationSummary } from '../../types/api'
+import ConversationItem from './ConversationItem'
 import styles from './AppShell.module.scss'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -59,16 +59,7 @@ const ConversationList = () => {
                             <h3 className={styles.historyLabel}>{group.label}</h3>
                             <ul className={styles.historyItems}>
                                 {group.items.map((session) => (
-                                    <li key={session.id}>
-                                        <NavLink
-                                            to={`/c/${session.id}`}
-                                            className={({ isActive }) =>
-                                                isActive ? `${styles.historyItem} ${styles.active}` : styles.historyItem
-                                            }
-                                        >
-                                            {session.title ?? 'New conversation'}
-                                        </NavLink>
-                                    </li>
+                                    <ConversationItem key={session.id} session={session} />
                                 ))}
                             </ul>
                         </div>

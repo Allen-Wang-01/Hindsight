@@ -9,6 +9,7 @@ import styles from './Goals.module.scss'
 
 function Source({ sessionId, titles }: { sessionId: string | null; titles: Record<string, string | null> }) {
     if (!sessionId) return <span className={styles.source}>from panel</span>
+    if (!(sessionId in titles)) return <span className={styles.source}>from a deleted conversation</span>
     return (
         <Link to={`/c/${sessionId}`} className={`${styles.source} ${styles.sourceLink}`}>
             {titles[sessionId] ?? 'in conversation'}

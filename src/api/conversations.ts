@@ -44,3 +44,13 @@ export async function cancelRun(runId: string): Promise<void> {
 export function runStreamUrl(runId: string): string {
     return `${import.meta.env.VITE_API_BASE_URL ?? ''}/conversations/runs/${runId}/stream`
 }
+
+export async function renameConversation(sessionId: string, title: string): Promise<ConversationSummary> {
+    const { data } = await api.patch<{ session: ConversationSummary }>(`/conversations/${sessionId}`, { title })
+    return data.session
+}
+
+/** Permanent. The server answers 409 while a reply is running. */
+export async function deleteConversation(sessionId: string): Promise<void> {
+    await api.delete(`/conversations/${sessionId}`)
+}

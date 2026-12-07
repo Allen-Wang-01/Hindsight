@@ -90,7 +90,7 @@ const Conversation = ({ sessionId }: { sessionId: string }) => {
         const notFound = axios.isAxiosError(error) && error.response?.status === 404
         return (
             <div className={styles.empty}>
-                <p>{notFound ? 'This conversation doesn’t exist.' : 'Couldn’t load this conversation.'}</p>
+                <p>{notFound ? 'This conversation no longer exists.' : 'Couldn’t load this conversation.'}</p>
                 <Link to="/home">Start a new conversation</Link>
             </div>
         )
