@@ -36,6 +36,14 @@ export interface MemoryInput {
 
 export type MemoryPatch = Partial<MemoryInput>
 
+export interface UpdateResult {
+    memory: UserMemory
+    /** The editable fields before the update. */
+    before: UserMemoryValue
+    /** False when the patch matched the current values and nothing was written. */
+    changed: boolean
+}
+
 export interface PanelMemories {
     valid: UserMemory[]
     expired: UserMemory[]
@@ -162,13 +170,13 @@ export async function remember(userId: string, input: MemoryInput, opts: WriteOp
     })
 }
 
-/** Edits an active memory. Returns it unchanged when the patch changes nothing. */
+/** Edits an active memory. Writes nothing when the patch changes nothing. */
 export async function update(
     userId: string,
     memoryId: string,
     patch: MemoryPatch,
     opts: WriteOptions = {},
-): Promise<UserMemory> {
+): Promise<UpdateResult> {
     const db = opts.db ?? pg
     const day = today()
     const next: Partial<UserMemoryValue> = {}
@@ -184,7 +192,7 @@ export async function update(
         }
         const before = valueOf(memory)
         const after = { ...before, ...next }
-        if (JSON.stringify(before) === JSON.stringify(after)) return memory
+        if (JSON.stringify(before) === JSON.stringify(after)) return { memory, before, changed: false }
 
         // Extending an expired memory makes it count again.
         if (!isValidOn(memory, day) && isValidOn({ status: 'active', validUntil: after.validUntil }, day)) {
@@ -203,7 +211,7 @@ export async function update(
             },
             tx,
         )
-        return updated
+        return { memory: updated, before, changed: true }
     })
 }
 

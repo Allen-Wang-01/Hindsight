@@ -6,6 +6,7 @@ import type { Db } from '../db/types.js'
 import { loadActiveGoals } from '../agent/context/activeGoals.js'
 import { loadProposals } from '../agent/context/proposals.js'
 import { renderHistory } from '../agent/context/history.js'
+import { loadUserMemory } from '../agent/context/userMemory.js'
 import { addToWorkingSet, refreshWorkingSet, renderWorkingSet } from '../agent/context/workingSet.js'
 import { createEstimator } from '../agent/context.js'
 import { renderDossier } from '../agent/dossierRender.js'
@@ -59,8 +60,10 @@ export interface GoalChatManifest {
         refreshedGoals: string[]
         droppedGoals: string[]
         history: { messages: number; omittedMessages: number; omittedResults: number }
+        userMemories: { ids: string[] }
         estimatedTokens: {
             systemPrompt: number
+            userMemory: number
             history: number
             activeGoals: number
             proposals: number
@@ -181,16 +184,18 @@ async function runInSession(
 ): Promise<SendMessageResult> {
     const model = opts.model ?? DEFAULT_MODEL
 
-    const [priorMessages, refreshed, activeGoals, proposals] = await Promise.all([
+    const [priorMessages, refreshed, activeGoals, proposals, userMemory] = await Promise.all([
         messageRepo.listBySession(session.id, db),
         refreshWorkingSet(userId, session.workingSet, db),
         loadActiveGoals(userId, db),
         loadProposals(userId, session.id, db),
+        loadUserMemory(userId, db),
     ])
     const history = renderHistory(priorMessages)
     const workingSetText = renderWorkingSet(refreshed.entries)
 
     const spec = buildGoalChatSpec({
+        userMemoryText: userMemory.text,
         history: history.items,
         activeGoalsText: activeGoals.text,
         proposalsText: proposals.text,
@@ -206,6 +211,7 @@ async function runInSession(
             preloadedGoals: preloadGoalIds,
             activeGoals: { ids: activeGoals.goals.map((g) => g.goalId), total: activeGoals.totalActive },
             proposals: { pending: proposals.pending.map((p) => p.id), resolved: proposals.resolved.map((p) => p.id) },
+            userMemories: { ids: userMemory.memories.map((m) => m.id) },
             workingSet: refreshed.entries.map((e) => ({ goalId: e.goalId, version: e.version })),
             refreshedGoals: refreshed.refreshed,
             droppedGoals: refreshed.dropped,
@@ -216,6 +222,7 @@ async function runInSession(
             },
             estimatedTokens: {
                 systemPrompt: estimate(spec.preamble.slice(0, 1)),
+                userMemory: estimate([{ role: 'developer', content: userMemory.text }]),
                 history: history.estimatedTokens,
                 activeGoals: estimate([{ role: 'developer', content: activeGoals.text }]),
                 proposals: estimate([{ role: 'developer', content: proposals.text }]),

@@ -253,6 +253,8 @@ export interface ToolOutcome {
      * proposalId when the call made or extended a proposal.
      */
     goal?: { goalId: string; version?: number; rendered?: string; proposalId?: string }
+    /** The user memory this call wrote. System-only, for the trace. */
+    userMemory?: { memoryId: string }
 }
 
 export interface ToolContext {

@@ -11,6 +11,7 @@ const goals = await import('../../services/goalService.js')
 const dossiers = await import('../../services/dossierService.js')
 const evidenceRepo = await import('../../repositories/evidenceRepository.js')
 const sessionRepo = await import('../../repositories/sessionRepository.js')
+const userMemory = await import('../../services/userMemoryService.js')
 
 const NOW = new Date('2026-11-27T10:00:00Z')
 
@@ -69,7 +70,7 @@ describe('goal tool registry', () => {
     it('defines exactly the tools that have handlers', () => {
         const defined = GOAL_TOOLS.map((tool) => (tool as { name: string }).name).sort()
         expect(defined).toEqual(Object.keys(handlers).sort())
-        expect(defined).toHaveLength(16)
+        expect(defined).toHaveLength(19)
     })
 })
 
@@ -459,5 +460,58 @@ describe('search_history', () => {
     it('rejects an empty query and an unknown goal', async () => {
         expect(res(await search({ query: '  ' })).error.code).toBe('invalid_argument')
         expect(res(await search({ query: 'x', goal_id: 'missing' })).error.code).toBe('not_found')
+    })
+})
+
+describe('user memory tools', () => {
+    it('remembers with the conversation as source', async () => {
+        const out = await call('remember', { kind: 'preference', content: 'Studies best in the morning' })
+        expect(res(out).memory).toMatchObject({ kind: 'preference', content: 'Studies best in the morning', valid_until: null })
+        expect(out.userMemory?.memoryId).toBe(res(out).memory.memory_id)
+        const [m] = await userMemory.listActive(user.id, t.db)
+        expect(m).toMatchObject({ source: 'chat', sourceSessionId: 'session-1', sourceRunId: 'run-1' })
+    })
+
+    it('maps limits and validation to invalid_argument with a reason', async () => {
+        const long = await call('remember', { kind: 'fact', content: 'x'.repeat(301) })
+        expect(res(long).error).toMatchObject({ code: 'invalid_argument', reason: 'content_too_long' })
+        const badKind = await call('remember', { kind: 'mood', content: 'ok' })
+        expect(res(badKind).error).toMatchObject({ code: 'invalid_argument', reason: 'invalid_type' })
+        const missing = await call('remember', { kind: 'fact' })
+        expect(res(missing).error).toMatchObject({ code: 'invalid_argument' })
+        for (let i = 0; i < userMemory.MAX_VALID_MEMORIES; i++) {
+            await userMemory.remember(user.id, { kind: 'fact', content: `fact ${i}` }, { db: t.db })
+        }
+        const full = await call('remember', { kind: 'fact', content: 'one more' })
+        expect(res(full).error).toMatchObject({ code: 'invalid_argument', reason: 'memory_full' })
+    })
+
+    it('updates with the previous value, and reports a no-op', async () => {
+        const { memory_id } = res(await call('remember', { kind: 'preference', content: 'Mornings' })).memory
+        const out = await call('update_memory', { memory_id, content: 'Evenings' })
+        expect(res(out)).toMatchObject({
+            memory: { memory_id, content: 'Evenings' },
+            before: { kind: 'preference', content: 'Mornings', valid_until: null },
+        })
+        const same = await call('update_memory', { memory_id, content: 'Evenings' })
+        expect(res(same)).toEqual({ memory_id, note: expect.any(String) })
+        expect(same.userMemory).toBeUndefined()
+        const empty = await call('update_memory', { memory_id })
+        expect(res(empty).error).toMatchObject({ code: 'invalid_argument' })
+    })
+
+    it('forgets by archiving; unknown and foreign ids are not_found', async () => {
+        const { memory_id } = res(await call('remember', { kind: 'fact', content: 'Has a cat' })).memory
+        const out = await call('forget', { memory_id })
+        expect(res(out).forgotten).toMatchObject({ memory_id, content: 'Has a cat' })
+        expect(await userMemory.listActive(user.id, t.db)).toHaveLength(0)
+        const again = await call('forget', { memory_id })
+        expect(res(again).error).toMatchObject({ reason: 'memory_not_active' })
+
+        const unknown = await call('update_memory', { memory_id: 'nope', content: 'x' })
+        expect(res(unknown).error).toMatchObject({ code: 'not_found' })
+        const other = await insertTestUser(t.db)
+        const foreign = await call('forget', { memory_id }, ctx({ userId: other.id }))
+        expect(res(foreign).error).toMatchObject({ code: 'not_found' })
     })
 })

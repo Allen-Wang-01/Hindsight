@@ -26,6 +26,8 @@ export const GOAL_CHAT_DEADLINE_MS = 180_000
 export const GOAL_CHAT_TOOL_NAMES: string[] = Object.keys(GOAL_HANDLERS)
 
 export interface GoalChatContext {
+    /** What is remembered about the user (see context/userMemory.ts). */
+    userMemoryText: string
     /** Rendered conversation so far (see context/history.ts). */
     history: InputItem[]
     activeGoalsText: string
@@ -44,11 +46,12 @@ function textOf(item: InputItem): string {
 
 /**
  * Preamble order keeps the stable part first for prompt caching:
- * prompt, history, active goals, proposals, working set, message.
+ * prompt, user memory, history, active goals, proposals, working set, message.
  */
 export function buildGoalChatSpec(ctx: GoalChatContext): AgentSpec {
     const preamble: InputItem[] = [
         { role: 'developer', content: GOAL_CHAT_SYSTEM_PROMPT },
+        { role: 'developer', content: ctx.userMemoryText },
         ...ctx.history,
         { role: 'developer', content: ctx.activeGoalsText },
         { role: 'developer', content: ctx.proposalsText },

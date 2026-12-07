@@ -7,6 +7,7 @@ vi.mock('../../db/client.js', () => ({ pg: {}, closeDb: async () => {} }))
 const { renderHistory } = await import('../../agent/context/history.js')
 const { addToWorkingSet, renderWorkingSet } = await import('../../agent/context/workingSet.js')
 const { renderActiveGoals } = await import('../../agent/context/activeGoals.js')
+const { renderUserMemory } = await import('../../agent/context/userMemory.js')
 const { buildGoalChatSpec, GOAL_CHAT_CALL_SITE } = await import('../../agent/specs/goalChat.js')
 const { GOAL_CHAT_SYSTEM_PROMPT } = await import('../../agent/prompts/goalChat.js')
 
@@ -207,9 +208,31 @@ describe('renderActiveGoals', () => {
     })
 })
 
+describe('renderUserMemory', () => {
+    const memory = (id: string, kind: 'fact' | 'preference' | 'context', content: string, validUntil: string | null = null) =>
+        ({ id, kind, content, validUntil }) as Parameters<typeof renderUserMemory>[0][number]
+
+    it('lists one line per memory with id, kind and end date', () => {
+        const text = renderUserMemory([
+            memory('m1', 'preference', 'Studies best in the morning'),
+            memory('m2', 'context', 'Traveling for work', '2026-12-20'),
+        ])
+        expect(text.split('\n')).toEqual([
+            'About the user (remembered across conversations; ids for update_memory / forget):',
+            '- m1 [preference] Studies best in the morning',
+            '- m2 [context, until 2026-12-20] Traveling for work',
+        ])
+    })
+
+    it('says so when nothing is remembered', () => {
+        expect(renderUserMemory([])).toBe('About the user: nothing remembered about the user yet.')
+    })
+})
+
 describe('buildGoalChatSpec', () => {
-    it('orders the preamble prompt, history, active goals, proposals, working set, then the new message', () => {
+    it('orders the preamble prompt, user memory, history, active goals, proposals, working set, then the new message', () => {
         const spec = buildGoalChatSpec({
+            userMemoryText: 'ABOUT',
             history: [{ role: 'user', content: 'old' }],
             activeGoalsText: 'ACTIVE',
             proposalsText: 'PROPOSALS',
@@ -219,6 +242,7 @@ describe('buildGoalChatSpec', () => {
         })
         expect(spec.preamble.map(contentOf)).toEqual([
             GOAL_CHAT_SYSTEM_PROMPT,
+            'ABOUT',
             'old',
             'ACTIVE',
             'PROPOSALS',
@@ -226,9 +250,9 @@ describe('buildGoalChatSpec', () => {
             'new',
         ])
         expect(spec.preamble.at(-1)).toEqual({ role: 'user', content: 'new' })
-        expect(spec).toMatchObject({ callSite: GOAL_CHAT_CALL_SITE, promptVersion: 'goal-v3', name: 'goal_chat' })
+        expect(spec).toMatchObject({ callSite: GOAL_CHAT_CALL_SITE, promptVersion: 'goal-v4', name: 'goal_chat' })
         expect(spec.budget).toEqual({ maxTurns: 8, maxToolCalls: 12, maxInputTokens: 300_000, maxCostUsd: 0.2 })
         expect(spec.traceInput.input).toEqual({ sessionId: 's1', message: 'new' })
-        expect(Object.keys(spec.handlers)).toHaveLength(16)
+        expect(Object.keys(spec.handlers)).toHaveLength(19)
     })
 })

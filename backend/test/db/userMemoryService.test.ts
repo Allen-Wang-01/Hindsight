@@ -193,7 +193,9 @@ describe('update', () => {
         const m = await service.remember(user.id, { kind: 'preference', content: 'Mornings' }, fromChat())
         tick()
         const updated = await service.update(user.id, m.id, { content: 'Evenings' }, fromPanel())
-        expect(updated.content).toBe('Evenings')
+        expect(updated.memory.content).toBe('Evenings')
+        expect(updated.changed).toBe(true)
+        expect(updated.before.content).toBe('Mornings')
         const [c] = await changes()
         expect(c).toMatchObject({
             kind: 'update',
@@ -205,7 +207,8 @@ describe('update', () => {
 
     it('logs nothing when the patch changes nothing', async () => {
         const m = await service.remember(user.id, { kind: 'fact', content: 'Same' }, fromPanel())
-        await service.update(user.id, m.id, { content: ' Same ', kind: 'fact' }, fromPanel())
+        const result = await service.update(user.id, m.id, { content: ' Same ', kind: 'fact' }, fromPanel())
+        expect(result.changed).toBe(false)
         expect(await changes()).toHaveLength(1)
     })
 
@@ -216,7 +219,7 @@ describe('update', () => {
             fromPanel(),
         )
         const updated = await service.update(user.id, m.id, { validUntil: null }, fromPanel())
-        expect(updated.validUntil).toBeNull()
+        expect(updated.memory.validUntil).toBeNull()
     })
 
     it('rejects archived memories, unknown ids and bad input', async () => {

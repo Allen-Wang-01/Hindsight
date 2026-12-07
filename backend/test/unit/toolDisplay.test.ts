@@ -122,6 +122,46 @@ describe('describeToolCall', () => {
         expect(failed.hits).toBeUndefined()
     })
 
+    it('describes user memory writes', () => {
+        const memory = { memory_id: 'm1', kind: 'context', content: 'Traveling for work', valid_until: '2026-12-20' }
+        expect(call('remember', { kind: 'context', content: 'Traveling for work' }, { memory })).toEqual({
+            label: 'Remembered',
+            target: 'Traveling for work',
+            fields: [
+                { label: 'Kind', value: 'context' },
+                { label: 'Until', value: '2026-12-20' },
+            ],
+            error: null,
+        })
+        expect(
+            call(
+                'update_memory',
+                { memory_id: 'm1', content: 'Studies in the evening' },
+                {
+                    memory: { memory_id: 'm1', kind: 'preference', content: 'Studies in the evening', valid_until: null },
+                    before: { kind: 'preference', content: 'Studies in the morning', valid_until: null },
+                },
+            ),
+        ).toEqual({
+            label: 'Updated memory',
+            target: 'Studies in the evening',
+            fields: [{ label: 'Was', value: 'Studies in the morning' }],
+            error: null,
+        })
+        expect(call('forget', { memory_id: 'm1' }, { forgotten: memory })).toMatchObject({
+            label: 'Forgot',
+            target: 'Traveling for work',
+        })
+        const full = call(
+            'remember',
+            { kind: 'fact', content: 'Has a cat' },
+            { error: { code: 'invalid_argument', message: 'x', reason: 'memory_full' } },
+            false,
+            'invalid_argument',
+        )
+        expect(full).toMatchObject({ label: 'Remembered', target: 'Has a cat', error: expect.stringContaining('Memory is full') })
+    })
+
     it('falls back to the tool name for unknown tools', () => {
         expect(toolLabel('search_records')).toBe('search_records')
         expect(call('search_records', {}, {})).toMatchObject({ label: 'search_records', fields: [] })

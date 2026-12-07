@@ -56,6 +56,9 @@ const LABELS: Record<string, string> = {
     resolve_blocker: 'Resolved blocker',
     resolve_proposal: 'Answered a proposal',
     search_history: 'Searched history',
+    remember: 'Remembered',
+    update_memory: 'Updated memory',
+    forget: 'Forgot',
 }
 
 /** The label shown while a tool is still running. */
@@ -76,6 +79,11 @@ const REASONS: Record<string, string> = {
     proposal_expired: 'The proposal had expired',
     proposal_same_run: 'A change needs your confirmation in a later message',
     not_correctable: 'Only recorded progress can be corrected',
+    invalid_content: 'The text was empty',
+    content_too_long: 'The text was too long',
+    memory_full: 'Memory is full; older memories need to be merged or forgotten first',
+    memory_not_active: 'That memory was already forgotten',
+    memory_already_active: 'That memory is already active',
 }
 
 const ERRORS: Record<string, string> = {
@@ -148,6 +156,15 @@ function hitsOf(result: Json): ToolDisplayHit[] {
         sessionId: str(r.session_id),
         sessionTitle: str(r.session_title),
     }))
+}
+
+/** Kind and end date of a remembered item, from its view or the call's arguments. */
+function memoryFields(memory: Json): ToolDisplayField[] {
+    const fields: ToolDisplayField[] = []
+    const kind = str(memory.kind)
+    if (kind) fields.push({ label: 'Kind', value: kind })
+    if (str(memory.valid_until)) fields.push({ label: 'Until', value: dateText(memory.valid_until) })
+    return fields
 }
 
 function describe(call: DescribableCall): Omit<ToolDisplay, 'error'> {
@@ -274,6 +291,28 @@ function describe(call: DescribableCall): Omit<ToolDisplay, 'error'> {
                 hits,
             }
         }
+        case 'remember': {
+            const memory = obj(result.memory)
+            return {
+                label: 'Remembered',
+                target: str(memory.content) ?? str(args.content),
+                fields: memoryFields(memory.kind !== undefined ? memory : args),
+            }
+        }
+        case 'update_memory': {
+            const memory = obj(result.memory)
+            const before = obj(result.before)
+            const fields: ToolDisplayField[] = []
+            const was = str(before.content)
+            if (was && was !== str(memory.content)) fields.push({ label: 'Was', value: was })
+            if ('kind' in args && before.kind !== memory.kind) fields.push({ label: 'Kind', value: str(memory.kind) ?? 'none' })
+            if ('valid_until' in args && before.valid_until !== memory.valid_until) {
+                fields.push({ label: 'Until', value: dateText(memory.valid_until ?? null) })
+            }
+            return { label: 'Updated memory', target: str(memory.content) ?? str(args.content), fields }
+        }
+        case 'forget':
+            return { label: 'Forgot', target: str(obj(result.forgotten).content), fields: [] }
         default:
             return { label: toolLabel(call.name), target: null, fields: [] }
     }

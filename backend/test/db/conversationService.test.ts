@@ -20,6 +20,7 @@ const conversations = await import('../../services/conversationService.js')
 const goals = await import('../../services/goalService.js')
 const tracking = await import('../../services/trackingService.js')
 const proposals = await import('../../services/proposalService.js')
+const userMemory = await import('../../services/userMemoryService.js')
 const sessionRepo = await import('../../repositories/sessionRepository.js')
 const messageRepo = await import('../../repositories/messageRepository.js')
 const { createFaultPlan } = await import('../../agent/faults.js')
@@ -156,6 +157,30 @@ describe('sendMessage: a full turn', () => {
         expect(text).not.toContain('I want to pass JLPT N3')
         expect(manifest.preloaded.history.messages).toBe(0)
         expect(manifest.preloaded.activeGoals.total).toBe(1)
+    })
+
+    it('loads user memories in a new session, and a remembered one does not trigger goal upkeep', async () => {
+        const jobs = { goalsChanged: vi.fn() }
+        const first = await send(
+            null,
+            'I focus best in the morning',
+            [
+                { calls: [{ name: 'remember', args: { kind: 'preference', content: 'Focuses best in the morning' } }] },
+                { text: 'Noted.' },
+            ],
+            { jobs },
+        ).run
+        expect(jobs.goalsChanged).not.toHaveBeenCalled()
+        const [m] = await userMemory.listActive(user.id, t.db)
+        expect(m).toMatchObject({ source: 'chat', sourceSessionId: first.sessionId })
+
+        const { fake, run } = send(null, 'When do I study best?', [{ text: 'In the morning.' }])
+        const { manifest } = await run
+        const text = requestText(fake.requests[0])
+        expect(text).toContain(`- ${m!.id} [preference] Focuses best in the morning`)
+        expect(text.indexOf('About the user')).toBeLessThan(text.indexOf('Active goals:'))
+        expect(manifest.preloaded.userMemories).toEqual({ ids: [m!.id] })
+        expect(manifest.preloaded.estimatedTokens.userMemory).toBeGreaterThan(0)
     })
 
     it('replays the history of the same session and refreshes a dossier that changed in between', async () => {

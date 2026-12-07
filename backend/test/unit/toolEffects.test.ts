@@ -20,4 +20,12 @@ describe('isMemoryWrite', () => {
         expect(isMemoryWrite('resolve_proposal', true, { proposal_id: 'p1', outcome: 'stale' })).toBe(false)
         expect(isMemoryWrite('resolve_proposal', true, { proposal_id: 'p1', outcome: 'rejected' })).toBe(false)
     })
+
+    it('counts user memory writes, but not a no-op update', () => {
+        expect(isMemoryWrite('remember', true, { memory: {} })).toBe(true)
+        expect(isMemoryWrite('update_memory', true, { memory: {}, before: {} })).toBe(true)
+        expect(isMemoryWrite('forget', true, { forgotten: {} })).toBe(true)
+        expect(isMemoryWrite('update_memory', true, { memory_id: 'm1', note: 'Nothing changed' })).toBe(false)
+        expect(isMemoryWrite('remember', false, { error: {} })).toBe(false)
+    })
 })

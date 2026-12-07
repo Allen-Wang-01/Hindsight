@@ -1,4 +1,4 @@
-// Goal tool handlers: validate arguments with zod, call the goal services, map errors to ToolErrors.
+// Goal chat tool handlers: goal tools here, user memory tools from userMemoryTools.ts.
 import { z } from 'zod'
 import { pg } from '../../db/client.js'
 import type { Blocker, Goal, GoalProposal, Milestone, ProgressEvent, Todo } from '../../db/schema/index.js'
@@ -7,71 +7,18 @@ import type { EmbedTexts } from '../../lib/embedTexts.js'
 import { toUtcDateString } from '../../domain/dates.js'
 import { now } from '../../lib/clock.js'
 import { getDossier } from '../../services/dossierService.js'
-import { DomainValidationError, NotFoundError } from '../../services/errors.js'
-import type { MutationOptions } from '../../services/goalMutation.js'
+import { DomainValidationError } from '../../services/errors.js'
 import * as goals from '../../services/goalService.js'
 import * as proposals from '../../services/proposalService.js'
 import * as tracking from '../../services/trackingService.js'
 import { requireDate } from '../../services/validate.js'
-import { createLogger } from '../../utils/logger.js'
 import { renderDossier } from '../dossierRender.js'
 import { describeProposal } from '../proposalRender.js'
 import { searchHistory } from './historySearch.js'
 import { toolError } from './types.js'
-import type { ToolContext, ToolHandler, ToolOutcome } from './types.js'
-
-const log = createLogger('goal-tools')
-
-interface Actor {
-    userId: string
-    /** Passed to every service write: source fields plus the database. */
-    opts: MutationOptions & { db: Db }
-}
-
-function describeIssues(error: z.ZodError): string {
-    return error.issues
-        .map((issue) => (issue.path.length > 0 ? `${issue.path.join('.')}: ${issue.message}` : issue.message))
-        .join('; ')
-}
-
-/** Wraps one tool: user check, argument validation, error mapping. */
-function goalTool<S extends z.ZodType>(
-    name: string,
-    schema: S,
-    db: Db,
-    run: (args: z.infer<S>, actor: Actor) => Promise<ToolOutcome>,
-): ToolHandler {
-    return async (rawArgs: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> => {
-        if (!ctx.userId) {
-            return { result: toolError('internal', `${name} has no user to act for`) }
-        }
-
-        const parsed = schema.safeParse(rawArgs)
-        if (!parsed.success) {
-            return { result: toolError('invalid_argument', describeIssues(parsed.error)) }
-        }
-
-        const source = {
-            runId: ctx.runId,
-            ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
-        }
-        try {
-            return await run(parsed.data, { userId: ctx.userId, opts: { source, db } })
-        } catch (err) {
-            if (err instanceof NotFoundError) {
-                return { result: toolError('not_found', err.message) }
-            }
-            if (err instanceof DomainValidationError) {
-                return { result: toolError('invalid_argument', err.message, err.code) }
-            }
-            log.error('goal_tool_failed', {
-                tool: name,
-                error: err instanceof Error ? err.message : String(err),
-            })
-            return { result: toolError('internal', `${name} failed while running`) }
-        }
-    }
-}
+import type { ToolHandler, ToolOutcome } from './types.js'
+import { createUserMemoryHandlers } from './userMemoryTools.js'
+import { validatedTool } from './validatedTool.js'
 
 // ---------- result views (what the model sees) ----------
 
@@ -205,11 +152,11 @@ export interface GoalHandlerDeps {
 
 export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Record<string, ToolHandler> {
     return {
-        get_goal_dossier: goalTool('get_goal_dossier', z.object({ goal_id: id }), db, (a, { userId }) =>
+        get_goal_dossier: validatedTool('get_goal_dossier', z.object({ goal_id: id }), db, (a, { userId }) =>
             readDossier(userId, a.goal_id, db),
         ),
 
-        create_goal: goalTool(
+        create_goal: validatedTool(
             'create_goal',
             z.object({
                 type: z.string(),
@@ -252,7 +199,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        update_goal: goalTool(
+        update_goal: validatedTool(
             'update_goal',
             z.object({
                 goal_id: id,
@@ -294,7 +241,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        set_goal_lifecycle: goalTool(
+        set_goal_lifecycle: validatedTool(
             'set_goal_lifecycle',
             z.object({ goal_id: id, action: z.enum(['complete', 'archive', 'reopen']) }),
             db,
@@ -309,7 +256,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        add_milestone: goalTool(
+        add_milestone: validatedTool(
             'add_milestone',
             z.object({ goal_id: id, title: z.string(), due_date: optionalDate }),
             db,
@@ -324,7 +271,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        update_milestone: goalTool(
+        update_milestone: validatedTool(
             'update_milestone',
             z.object({
                 goal_id: id,
@@ -365,7 +312,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        complete_milestone: goalTool(
+        complete_milestone: validatedTool(
             'complete_milestone',
             z.object({ goal_id: id, milestone_id: id }),
             db,
@@ -375,7 +322,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        add_todo: goalTool(
+        add_todo: validatedTool(
             'add_todo',
             z.object({ goal_id: id, title: z.string(), due_date: optionalDate, milestone_id: id.nullable().optional() }),
             db,
@@ -390,7 +337,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        update_todo: goalTool(
+        update_todo: validatedTool(
             'update_todo',
             z.object({
                 goal_id: id,
@@ -414,7 +361,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        set_todo_status: goalTool(
+        set_todo_status: validatedTool(
             'set_todo_status',
             z.object({ goal_id: id, todo_id: id, status: z.enum(['done', 'open', 'dropped']) }),
             db,
@@ -425,7 +372,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        record_progress: goalTool(
+        record_progress: validatedTool(
             'record_progress',
             z.object({ goal_id: id, summary: z.string(), occurred_at: z.string().optional() }),
             db,
@@ -443,7 +390,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        correct_progress: goalTool(
+        correct_progress: validatedTool(
             'correct_progress',
             z.object({
                 goal_id: id,
@@ -470,7 +417,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        resolve_proposal: goalTool(
+        resolve_proposal: validatedTool(
             'resolve_proposal',
             z.object({ proposal_id: id, decision: z.enum(['confirm', 'reject']) }),
             db,
@@ -503,7 +450,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        report_blocker: goalTool(
+        report_blocker: validatedTool(
             'report_blocker',
             z.object({
                 goal_id: id,
@@ -530,7 +477,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        resolve_blocker: goalTool(
+        resolve_blocker: validatedTool(
             'resolve_blocker',
             z.object({ goal_id: id, blocker_id: id }),
             db,
@@ -540,13 +487,15 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
             },
         ),
 
-        search_history: goalTool(
+        search_history: validatedTool(
             'search_history',
             z.object({ query: z.string().trim().min(1), goal_id: id.optional() }),
             db,
             (a, { userId, opts }) =>
                 searchHistory(userId, a, { db, sessionId: opts.source?.sessionId, embed: deps.embed }),
         ),
+
+        ...createUserMemoryHandlers(db),
     }
 }
 
