@@ -23,6 +23,11 @@ export type DomainErrorCode =
     | 'proposal_expired'
     | 'proposal_same_run'
     | 'not_correctable'
+    | 'invalid_content'
+    | 'content_too_long'
+    | 'memory_full'
+    | 'memory_not_active'
+    | 'memory_already_active'
 
 /** Another run is already answering in this session. */
 export class SessionBusyError extends Error {

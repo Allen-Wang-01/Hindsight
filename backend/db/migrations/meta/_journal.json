@@ -64,6 +64,13 @@
       "when": 1796547301338,
       "tag": "0008_special_doctor_spectrum",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796641076944,
+      "tag": "0009_empty_psylocke",
+      "breakpoints": true
     }
   ]
 }
