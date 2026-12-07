@@ -15,6 +15,7 @@ import ChatPage from '../pages/Chat/ChatPage'
 import GoalsPage from '../pages/Goals/GoalsPage'
 import GoalDetailPage from '../pages/Goals/GoalDetailPage'
 import TrackingPage from '../pages/Tracking/TrackingPage'
+import MemoryPage from '../pages/Memory/MemoryPage'
 import AppShell from './AppShell/AppShell'
 
 
@@ -76,6 +77,7 @@ const AppContent = () => {
                         <Route path="/goals" element={<GoalsPage />} />
                         <Route path="/goals/:goalId" element={<GoalDetailPage />} />
                         <Route path="/tracking" element={<TrackingPage />} />
+                        <Route path="/memory" element={<MemoryPage />} />
                     </Route>
                     <Route
                         path="/agent"

@@ -1,0 +1,260 @@
+// Memory page: the user's remembered items, forms and change history.
+@use '../../styles/token' as t;
+
+$breakpoint: 768px;
+
+.sections {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.section {
+    min-width: 0;
+}
+
+.sectionTitle {
+    margin: 0 0 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: t.$color-ink-mute;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.note {
+    margin: 0;
+    color: t.$color-ink-mute;
+    font-size: 14px;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.count {
+    color: t.$color-ink-soft;
+    font-size: 14px;
+}
+
+.list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-md;
+    background: t.$color-surface;
+}
+
+.item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+
+    & + & {
+        border-top: 1px solid t.$color-border;
+    }
+}
+
+.content {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.meta {
+    margin: 0;
+    font-size: 12px;
+    color: t.$color-ink-mute;
+}
+
+.link {
+    color: t.$color-accent-deep;
+    text-decoration: none;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    @media (max-width: $breakpoint) {
+        flex-direction: column;
+    }
+}
+
+%button-base {
+    padding: 6px 12px;
+    border-radius: t.$radius-sm;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s t.$ease-soft;
+
+    &:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+}
+
+.button {
+    @extend %button-base;
+    border: 1px solid t.$color-border-strong;
+    background: t.$color-surface;
+    color: t.$color-ink-soft;
+
+    &:hover:not(:disabled) {
+        background: t.$color-surface-sunk;
+    }
+}
+
+.primary {
+    @extend %button-base;
+    border: 1px solid t.$color-accent;
+    background: t.$color-accent;
+    color: t.$color-surface;
+
+    &:hover:not(:disabled) {
+        background: t.$color-accent-deep;
+    }
+}
+
+.danger {
+    @extend %button-base;
+    border: 1px solid t.$color-danger;
+    background: t.$color-danger;
+    color: t.$color-surface;
+}
+
+.confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: t.$radius-sm;
+    background: t.$color-surface-sunk;
+}
+
+.confirmText {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: t.$color-ink-soft;
+}
+
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    border: 1px solid t.$color-border-strong;
+    border-radius: t.$radius-md;
+    background: t.$color-surface;
+}
+
+.formRow {
+    display: flex;
+    gap: 12px;
+
+    @media (max-width: $breakpoint) {
+        flex-direction: column;
+    }
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.fieldLabel {
+    font-size: 12px;
+    color: t.$color-ink-soft;
+}
+
+.input {
+    padding: 7px 10px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-sm;
+    background: t.$color-surface;
+    color: t.$color-ink;
+    font: inherit;
+    font-size: 14px;
+
+    &:focus {
+        outline: none;
+        border-color: t.$color-border-strong;
+        box-shadow: 0 0 0 3px t.$color-accent-glow;
+    }
+}
+
+.textarea {
+    resize: vertical;
+    min-height: 56px;
+    line-height: 1.5;
+}
+
+.counter {
+    align-self: flex-end;
+    font-size: 12px;
+    color: t.$color-ink-mute;
+}
+
+.counterOver {
+    color: t.$color-danger;
+}
+
+.collapsed {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    summary {
+        margin-bottom: 8px;
+        font-size: 14px;
+        color: t.$color-ink-soft;
+        cursor: pointer;
+    }
+
+    .note {
+        margin-bottom: 8px;
+    }
+}
+
+.changes {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.change {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 0;
+
+    & + & {
+        border-top: 1px solid t.$color-border;
+    }
+}
+
+.changeText {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.loadMore {
+    margin-top: 12px;
+}

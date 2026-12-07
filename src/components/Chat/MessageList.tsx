@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { USER_MEMORY_TOOLS } from '../../api/userMemory'
 import type { LiveReply } from '../../hooks/useConversationStream'
 import type { ConversationMessage, Proposal } from '../../types/api'
 import { stopNote } from '../../utils/chatText'
@@ -39,11 +40,12 @@ interface FooterProps {
 /** The goals a reply changed, and the proposals it made (not the ones it only resolved). */
 function ReplyFooter({ message, proposals, goalTitles, onOther }: FooterProps) {
     const written = unique(message.toolCalls.filter((c) => c.memoryWrite).map((c) => c.goalId))
+    const aboutYou = message.toolCalls.some((c) => c.memoryWrite && USER_MEMORY_TOOLS.has(c.name))
     const made = unique(message.toolCalls.filter((c) => c.name !== 'resolve_proposal').map((c) => c.proposalId))
         .map((id) => proposals.get(id))
         .filter((p): p is Proposal => p !== undefined)
     const loaded = message.loadedGoals
-    if (written.length === 0 && made.length === 0 && loaded.length === 0) return null
+    if (written.length === 0 && !aboutYou && made.length === 0 && loaded.length === 0) return null
 
     return (
         <>
@@ -62,8 +64,11 @@ function ReplyFooter({ message, proposals, goalTitles, onOther }: FooterProps) {
                     ))}
                 </p>
             )}
-            {written.length > 0 && (
-                <MemoryMarker goals={written.map((id) => ({ id, title: goalTitles[id] ?? 'Goal' }))} />
+            {(written.length > 0 || aboutYou) && (
+                <MemoryMarker
+                    goals={written.map((id) => ({ id, title: goalTitles[id] ?? 'Goal' }))}
+                    aboutYou={aboutYou}
+                />
             )}
             {made.map((proposal) => (
                 <ProposalCard

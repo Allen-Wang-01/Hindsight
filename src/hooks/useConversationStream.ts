@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { conversationKeys, runStreamUrl } from '../api/conversations'
 import { goalKeys } from '../api/goals'
 import { trackingKeys } from '../api/tracking'
+import { userMemoryKeys } from '../api/userMemory'
 import type { ConversationDetail, ConversationSummary, ToolDisplay } from '../types/api'
 import type { ConversationStreamEvent, StopReason, StreamToolCall } from '../types/stream'
 
@@ -105,6 +106,7 @@ export function useConversationStream(sessionId: string, runId: string | null): 
             void queryClient.invalidateQueries({ queryKey: conversationKeys.all })
             void queryClient.invalidateQueries({ queryKey: goalKeys.all })
             void queryClient.invalidateQueries({ queryKey: trackingKeys.all })
+            void queryClient.invalidateQueries({ queryKey: userMemoryKeys.all })
         }
 
         const setTitle = (title: string) => {

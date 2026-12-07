@@ -50,7 +50,7 @@ export interface MessageToolCall {
     goalId: string | null
     /** The proposal this call made, extended or resolved. */
     proposalId: string | null
-    /** The call changed a goal right away. */
+    /** The call changed a goal or a user memory right away. */
     memoryWrite: boolean
     durationMs: number
     display: ToolDisplay
@@ -262,6 +262,61 @@ export interface GoalMemory {
 
 export interface MemoryChangePage {
     items: MemoryChange[]
+    nextCursor: string | null
+    sessionTitles: Record<string, string | null>
+}
+
+// ---------- user memory ----------
+
+export type UserMemoryKind = 'fact' | 'preference' | 'context'
+
+export interface UserMemory {
+    id: string
+    kind: UserMemoryKind
+    content: string
+    /** Last day it holds, 'YYYY-MM-DD'. */
+    validUntil: string | null
+    status: 'active' | 'archived'
+    source: 'chat' | 'panel'
+    sourceSessionId: string | null
+    createdAt: string
+    updatedAt: string
+}
+
+export interface UserMemoryList {
+    valid: UserMemory[]
+    expired: UserMemory[]
+    /** Forgotten by the agent; can be restored. */
+    archived: UserMemory[]
+    sessionTitles: Record<string, string | null>
+    limits: { maxMemories: number; maxLength: number; validCount: number }
+}
+
+export interface UserMemoryInput {
+    kind: UserMemoryKind
+    content: string
+    validUntil: string | null
+}
+
+export interface UserMemoryValue {
+    kind: UserMemoryKind
+    content: string
+    validUntil: string | null
+}
+
+export interface UserMemoryChange {
+    id: string
+    memoryId: string
+    kind: 'create' | 'update' | 'archive' | 'restore' | 'delete'
+    /** Both are null for a memory the user deleted. */
+    oldValue: UserMemoryValue | null
+    newValue: UserMemoryValue | null
+    occurredAt: string
+    sourceSessionId: string | null
+}
+
+export interface UserMemoryChangePage {
+    items: UserMemoryChange[]
     nextCursor: string | null
     sessionTitles: Record<string, string | null>
 }

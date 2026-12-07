@@ -9,6 +9,7 @@ const NAV = [
     { to: '/home', label: 'Home' },
     { to: '/goals', label: 'Goals' },
     { to: '/tracking', label: 'Tracking' },
+    { to: '/memory', label: 'Memory' },
 ]
 
 const MenuIcon = () => (
