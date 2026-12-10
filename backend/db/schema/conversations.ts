@@ -1,4 +1,5 @@
-import { boolean, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { goals } from './goals.js'
 import { users } from './users.js'
 
 export const MESSAGE_ROLES = ['user', 'assistant'] as const
@@ -105,9 +106,32 @@ export const messageToolCalls = pgTable(
     ],
 )
 
+export const SESSION_GOAL_SOURCES = ['tool', 'preload'] as const
+export type SessionGoalSource = (typeof SESSION_GOAL_SOURCES)[number]
+
+/** Which goals a conversation was about: a goal tool call on it, or the goal preloaded into a new conversation. */
+export const sessionGoals = pgTable(
+    'session_goals',
+    {
+        sessionId: text('session_id')
+            .notNull()
+            .references(() => sessions.id, { onDelete: 'cascade' }),
+        goalId: text('goal_id')
+            .notNull()
+            .references(() => goals.id, { onDelete: 'cascade' }),
+        // How the link was first made.
+        source: text('source').$type<SessionGoalSource>().notNull(),
+        // Business time.
+        firstLinkedAt: timestamp('first_linked_at', { withTimezone: true }).notNull(),
+        lastLinkedAt: timestamp('last_linked_at', { withTimezone: true }).notNull(),
+    },
+    (t) => [primaryKey({ columns: [t.sessionId, t.goalId] }), index('session_goals_goal_idx').on(t.goalId)],
+)
+
 export type Session = typeof sessions.$inferSelect
 export type NewSession = typeof sessions.$inferInsert
 export type Message = typeof messages.$inferSelect
 export type NewMessage = typeof messages.$inferInsert
 export type MessageToolCall = typeof messageToolCalls.$inferSelect
 export type NewMessageToolCall = typeof messageToolCalls.$inferInsert
+export type SessionGoal = typeof sessionGoals.$inferSelect

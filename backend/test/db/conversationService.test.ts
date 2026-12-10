@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { SILENT_LOGGER } from '../../agent/loop.js'
 import type { AgentTraceExtra } from '../../agent/runTrace.js'
 import type { GoalChatManifest } from '../../services/conversationService.js'
-import { memoryChanges, sessions, type User } from '../../db/schema/index.js'
+import { memoryChanges, sessionGoals, sessions, type User } from '../../db/schema/index.js'
 import { resetClock, setClockForTests } from '../../lib/clock.js'
 import { createFakeAgentClient, requestText, type ScriptedTurn } from '../helpers/fakeAgentClient.js'
 import { createTestDb, insertTestUser, type TestDb } from '../helpers/testDb.js'
@@ -243,9 +243,13 @@ describe('sendMessage: a full turn', () => {
         const { fake, run } = send(null, 'Let us talk about this one', [{ text: 'Sure.' }], {
             preloadGoalIds: [goal.id],
         })
-        const { manifest } = await run
+        const { manifest, sessionId } = await run
         expect(requestText(fake.requests[0])).toContain(`Goal ${goal.id} (version 1)`)
         expect(manifest.preloaded.preloadedGoals).toEqual([goal.id])
+        // A preloaded goal links the conversation even without a tool call on it.
+        expect(await t.db.select().from(sessionGoals)).toEqual([
+            expect.objectContaining({ sessionId, goalId: goal.id, source: 'preload' }),
+        ])
 
         const before = await t.db.select().from(sessions)
         await expect(

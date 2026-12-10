@@ -3,7 +3,7 @@
 /** Tools that write what is remembered about the user rather than a goal. */
 export const USER_MEMORY_TOOL_NAMES = new Set(['remember', 'update_memory', 'forget'])
 
-const READ_TOOLS = new Set(['get_goal_dossier', 'search_history', 'load_skill', 'read_notes'])
+const READ_TOOLS = new Set(['get_goal_dossier', 'search_history', 'load_skill', 'read_notes', 'list_goal_conversations'])
 
 /** Result keys that carry no applied change: the goal id, a pending proposal, a no-change note. */
 const NON_WRITE_KEYS = new Set(['goal_id', 'pending_confirmation', 'note'])

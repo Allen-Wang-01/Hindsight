@@ -4,7 +4,7 @@ import { and, cosineDistance, desc, eq, gte, inArray, not, or, sql } from 'drizz
 import { pg } from '../db/client.js'
 import {
     evidenceEmbeddings,
-    messageToolCalls,
+    sessionGoals,
     type EvidenceEmbedding,
     type EvidenceKind,
     type NewEvidenceEmbedding,
@@ -41,7 +41,7 @@ export type EvidenceHit = Omit<EvidenceEmbedding, 'embedding'> & { similarity: n
 
 export interface EvidenceSearchOptions {
     limit: number
-    /** Only this goal's rows, plus summaries of conversations that had a tool call on it. */
+    /** Only this goal's rows, plus summaries of conversations linked to it (session_goals). */
     goalId?: string
     /** Rows below this similarity are left out. */
     minSimilarity?: number
@@ -61,9 +61,9 @@ export async function search(
     const conditions = [eq(evidenceEmbeddings.userId, userId)]
     if (opts.goalId) {
         const sessionsOnGoal = db
-            .selectDistinct({ sessionId: messageToolCalls.sessionId })
-            .from(messageToolCalls)
-            .where(eq(messageToolCalls.goalId, opts.goalId))
+            .select({ sessionId: sessionGoals.sessionId })
+            .from(sessionGoals)
+            .where(eq(sessionGoals.goalId, opts.goalId))
         conditions.push(
             or(
                 eq(evidenceEmbeddings.goalId, opts.goalId),

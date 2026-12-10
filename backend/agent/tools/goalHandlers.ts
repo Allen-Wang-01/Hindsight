@@ -15,6 +15,7 @@ import { requireDate } from '../../services/validate.js'
 import { renderDossier } from '../dossierRender.js'
 import { describeProposal } from '../proposalRender.js'
 import { searchHistory } from './historySearch.js'
+import { createGoalConversationHandlers } from './goalConversations.js'
 import { createNotesHandlers } from './notesTools.js'
 import { createSkillHandlers, createSkillState, skillHint, type SkillState } from './skillTools.js'
 import { toolError } from './types.js'
@@ -525,6 +526,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
                 searchHistory(userId, a, { db, sessionId: opts.source?.sessionId, embed: deps.embed }),
         ),
 
+        ...createGoalConversationHandlers(db),
         ...createNotesHandlers(db),
         ...createUserMemoryHandlers(db),
         ...createSkillHandlers(db, skills),

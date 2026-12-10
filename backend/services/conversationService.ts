@@ -30,6 +30,7 @@ import { memoryJobs, type MemoryJobs } from './memoryUpkeep.js'
 import { now } from '../lib/clock.js'
 import * as goalRepo from '../repositories/goalRepository.js'
 import * as messageRepo from '../repositories/messageRepository.js'
+import * as sessionGoalRepo from '../repositories/sessionGoalRepository.js'
 import * as sessionRepo from '../repositories/sessionRepository.js'
 import { getDossier } from './dossierService.js'
 import { TITLE_MAX_CHARS } from './sessionTitleService.js'
@@ -187,7 +188,11 @@ async function startSession(userId: string, runId: string, preloadGoalIds: strin
         }).entries
     }
     const session = await sessionRepo.insert({ userId, workingSet }, db)
-    await sessionRepo.tryAcquireRun(session.id, runId, db)
+    const at = now()
+    await Promise.all([
+        sessionRepo.tryAcquireRun(session.id, runId, db),
+        sessionGoalRepo.link(session.id, preloadGoalIds.map((goalId) => ({ goalId, source: 'preload' as const, at })), db),
+    ])
     return session
 }
 

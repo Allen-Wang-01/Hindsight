@@ -60,6 +60,7 @@ const LABELS: Record<string, string> = {
     update_memory: 'Updated memory',
     forget: 'Forgot',
     load_skill: 'Loaded skill',
+    list_goal_conversations: 'Listed conversations',
     read_notes: 'Read notes',
     edit_notes: 'Updated notes',
     write_notes: 'Wrote notes',
@@ -334,6 +335,14 @@ function describe(call: DescribableCall): Omit<ToolDisplay, 'error'> {
         }
         case 'forget':
             return { label: 'Forgot', target: str(obj(result.forgotten).content), fields: [] }
+        case 'list_goal_conversations': {
+            const rows = Array.isArray(result.conversations) ? result.conversations.map(obj) : []
+            return {
+                label: 'Listed conversations',
+                target: null,
+                fields: rows.map((r) => ({ label: str(r.last_message) ?? '', value: str(r.title) ?? 'Untitled conversation' })),
+            }
+        }
         case 'read_notes':
             return { label: 'Read notes', target: null, fields: [] }
         case 'edit_notes':

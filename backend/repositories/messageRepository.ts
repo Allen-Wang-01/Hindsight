@@ -10,6 +10,7 @@ import {
     type NewMessage,
     type NewMessageToolCall,
 } from '../db/schema/index.js'
+import * as sessionGoalRepo from './sessionGoalRepository.js'
 import type { Db } from '../db/types.js'
 
 export type MessageWithToolCalls = Message & { toolCalls: MessageToolCall[] }
@@ -59,6 +60,9 @@ export async function insertAssistantMessage(
                           })),
                       )
                       .returning()
+
+        const links = calls.flatMap((c) => (c.goalId ? [{ goalId: c.goalId, source: 'tool' as const, at: c.occurredAt }] : []))
+        await sessionGoalRepo.link(message.sessionId, links, tx)
 
         return { ...message, toolCalls: sortCalls(calls) }
     })

@@ -1,6 +1,7 @@
 // Tool definitions for the goal chat agent (goal tools, then notes, user memory and skill tools). strict is false: handlers validate arguments themselves.
 import type OpenAI from 'openai'
 import { hashInput } from '../../lib/hash.js'
+import { GOAL_CONVERSATION_TOOLS } from './goalConversations.js'
 import { NOTES_TOOLS } from './notesTools.js'
 import { SKILL_TOOLS } from './skillTools.js'
 import { USER_MEMORY_TOOLS } from './userMemoryTools.js'
@@ -274,6 +275,7 @@ export const GOAL_TOOLS: OpenAI.Responses.Tool[] = [
         { goal_id: goalId, blocker_id: blockerId },
         ['goal_id', 'blocker_id'],
     ),
+    ...GOAL_CONVERSATION_TOOLS,
     ...NOTES_TOOLS,
     ...USER_MEMORY_TOOLS,
     ...SKILL_TOOLS,
