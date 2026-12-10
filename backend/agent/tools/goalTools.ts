@@ -195,13 +195,24 @@ export const GOAL_TOOLS: OpenAI.Responses.Tool[] = [
     tool(
         'record_progress',
         'Record something the user did toward a goal. Call it whenever the user reports progress, then tell ' +
-            'them it was recorded. For a finished todo or milestone use set_todo_status or complete_milestone instead.',
+            'them it was recorded. For a finished todo or milestone use set_todo_status or complete_milestone instead. ' +
+            'To extend an entry recorded earlier in this conversation for the same ongoing activity (a practice ' +
+            'session that goes on), pass continue_progress_id instead of recording a new entry.',
         {
             goal_id: goalId,
-            summary: title('One sentence on what the user did, with any numbers they gave.'),
+            summary: title(
+                'One sentence on what the user did, with any numbers they gave. When continuing, the whole updated ' +
+                    'sentence, covering everything so far.',
+            ),
             occurred_at: {
                 type: 'string',
-                description: `When it happened, if not today: ${DATE} or an ISO 8601 timestamp. Never in the future.`,
+                description: `When it happened, if not today: ${DATE} or an ISO 8601 timestamp. Never in the future. Not with continue_progress_id.`,
+            },
+            continue_progress_id: {
+                type: 'string',
+                description:
+                    'Event id of a progress entry recorded earlier in this conversation, to replace its summary ' +
+                    'instead of adding an entry. The entry keeps its time.',
             },
         },
         ['goal_id', 'summary'],

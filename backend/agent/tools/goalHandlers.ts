@@ -381,9 +381,32 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
 
         record_progress: validatedTool(
             'record_progress',
-            z.object({ goal_id: id, summary: z.string(), occurred_at: z.string().optional() }),
+            z.object({
+                goal_id: id,
+                summary: z.string(),
+                occurred_at: z.string().optional(),
+                continue_progress_id: id.optional(),
+            }),
             db,
             async (a, { userId, opts }) => {
+                if (a.continue_progress_id !== undefined) {
+                    if (a.occurred_at !== undefined) {
+                        return {
+                            result: toolError(
+                                'invalid_argument',
+                                'Continuing an entry keeps its time; to change the time use correct_progress',
+                            ),
+                        }
+                    }
+                    const event = await tracking.continueProgress(
+                        userId,
+                        a.goal_id,
+                        a.continue_progress_id,
+                        { summary: a.summary },
+                        opts,
+                    )
+                    return written(a.goal_id, { progress: progressView(event) })
+                }
                 const event = await tracking.recordProgress(
                     userId,
                     a.goal_id,

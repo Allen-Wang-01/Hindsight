@@ -51,6 +51,36 @@ export async function recordProgress(
 }
 
 /**
+ * Rewrites the summary of a progress entry recorded earlier in the same conversation, so one
+ * ongoing activity stays one entry. The time stays; no memory change is logged.
+ */
+export async function continueProgress(
+    userId: string,
+    goalId: string,
+    eventId: string,
+    input: { summary: string },
+    opts: MutationOptions = {},
+): Promise<ProgressEvent> {
+    const summary = requireTitle(input.summary, 'summary')
+    const sessionId = opts.source?.sessionId
+    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal }) => {
+        const event = await progressRepo.findById(goal.id, eventId, tx)
+        if (!event) throw new NotFoundError('progress_event', eventId)
+        if (event.kind !== 'progress' || !sessionId || event.sourceSessionId !== sessionId || event.summarizedAt) {
+            throw new DomainValidationError(
+                'progress_not_continuable',
+                'Only a progress entry recorded in this conversation, and not yet folded into the summary, can be ' +
+                    'continued. Record a new entry instead.',
+            )
+        }
+        if (summary === event.summary) return { result: event, changes: [] }
+        const updated = await progressRepo.update(goal.id, event.id, { summary }, tx)
+        return { result: updated!, changes: [], touched: true }
+    })
+    return result
+}
+
+/**
  * Fixes a recorded progress event's summary or time. The old values go to memory_changes as a
  * correction. Completion events are corrected by reopening the todo or milestone instead.
  */

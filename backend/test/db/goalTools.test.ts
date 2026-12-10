@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EMBEDDING_DIMENSIONS, memoryChanges, progressEvents, type User } from '../../db/schema/index.js'
 import { resetClock, setClockForTests } from '../../lib/clock.js'
@@ -13,6 +14,7 @@ const dossiers = await import('../../services/dossierService.js')
 const evidenceRepo = await import('../../repositories/evidenceRepository.js')
 const sessionRepo = await import('../../repositories/sessionRepository.js')
 const userMemory = await import('../../services/userMemoryService.js')
+const { describeToolCall } = await import('../../agent/toolDisplay.js')
 
 const NOW = new Date('2026-11-27T10:00:00Z')
 
@@ -550,5 +552,60 @@ describe('skill tools', () => {
         await callSkill('load_skill', { name: 'learning' })
         const after = res(await callSkill('get_goal_dossier', { goal_id: goal.id }))
         expect(after).not.toHaveProperty('skill_not_loaded')
+    })
+})
+
+describe('continuing progress', () => {
+    async function startEntry() {
+        const goal = await newGoal()
+        const first = res(await call('record_progress', { goal_id: goal.id, summary: 'Practiced て-form: 1 round, 4/5' }))
+        return { goal, eventId: first.progress.event_id as string }
+    }
+
+    it('rewrites the same entry, keeps its time, bumps the version and logs no change', async () => {
+        const { goal, eventId } = await startEntry()
+        const [before] = await t.db.select().from(progressEvents)
+        const changesBefore = (await t.db.select().from(memoryChanges)).length
+        const versionBefore = (await goals.getGoal(user.id, goal.id, t.db)).version
+
+        const args = { goal_id: goal.id, summary: 'Practiced て-form: 3 rounds, 11/15', continue_progress_id: eventId }
+        const out = await call('record_progress', args)
+        expect(res(out).progress).toMatchObject({ event_id: eventId, summary: 'Practiced て-form: 3 rounds, 11/15' })
+
+        const rows = await t.db.select().from(progressEvents)
+        expect(rows).toHaveLength(1)
+        expect(rows[0]!.occurredAt).toEqual(before!.occurredAt)
+        expect(await t.db.select().from(memoryChanges)).toHaveLength(changesBefore)
+        expect((await goals.getGoal(user.id, goal.id, t.db)).version).toBe(versionBefore + 1)
+        expect(describeToolCall({ name: 'record_progress', arguments: args, result: out.result, ok: true, errorCode: null }).label).toBe(
+            'Updated progress',
+        )
+    })
+
+    it('refuses entries from another conversation, folded into the summary, or of another kind', async () => {
+        const { goal, eventId } = await startEntry()
+        const continueIn = (sessionId: string, id: string) =>
+            call('record_progress', { goal_id: goal.id, summary: 'More', continue_progress_id: id }, ctx({ sessionId }))
+
+        expect(res(await continueIn('session-2', eventId)).error).toMatchObject({ reason: 'progress_not_continuable' })
+
+        await t.db.update(progressEvents).set({ summarizedAt: NOW })
+        expect(res(await continueIn('session-1', eventId)).error).toMatchObject({ reason: 'progress_not_continuable' })
+
+        const todo = await goals.addTodo(user.id, goal.id, { title: 'Chapter 1' }, { db: t.db, source: { sessionId: 'session-1' } })
+        await call('set_todo_status', { goal_id: goal.id, todo_id: todo.id, status: 'done' })
+        const [done] = await t.db.select().from(progressEvents).where(eq(progressEvents.kind, 'todo_done'))
+        expect(res(await continueIn('session-1', done!.id)).error).toMatchObject({ reason: 'progress_not_continuable' })
+    })
+
+    it('rejects a time together with continue_progress_id', async () => {
+        const { goal, eventId } = await startEntry()
+        const out = await call('record_progress', {
+            goal_id: goal.id,
+            summary: 'More',
+            continue_progress_id: eventId,
+            occurred_at: '2026-11-26',
+        })
+        expect(res(out).error).toMatchObject({ code: 'invalid_argument', message: expect.stringContaining('correct_progress') })
     })
 })

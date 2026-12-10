@@ -93,6 +93,7 @@ const REASONS: Record<string, string> = {
     multiple_matches: 'The text to replace appears more than once in the notes',
     notes_too_long: 'The notes would be too long',
     empty_edit: 'The edit changed nothing',
+    progress_not_continuable: 'That progress entry can no longer be extended',
 }
 
 const ERRORS: Record<string, string> = {
@@ -267,7 +268,7 @@ function describe(call: DescribableCall): Omit<ToolDisplay, 'error'> {
         }
         case 'record_progress':
             return {
-                label: 'Recorded progress',
+                label: str(args.continue_progress_id) ? 'Updated progress' : 'Recorded progress',
                 target: str(args.summary),
                 fields: 'occurred_at' in args ? [{ label: 'Date', value: dateText(args.occurred_at) }] : [],
             }

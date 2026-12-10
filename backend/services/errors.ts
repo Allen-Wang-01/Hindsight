@@ -33,6 +33,7 @@ export type DomainErrorCode =
     | 'multiple_matches'
     | 'notes_too_long'
     | 'empty_edit'
+    | 'progress_not_continuable'
 
 /** Another run is already answering in this session. */
 export class SessionBusyError extends Error {
