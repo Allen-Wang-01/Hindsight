@@ -289,6 +289,7 @@ describe('correct_progress', () => {
             }),
         )
         expect(out.progress).toMatchObject({ summary: 'Studied 3 hours', occurred_at: '2026-11-26T12:00:00.000Z' })
+        expect(out.before).toEqual(recorded.progress)
 
         const rows = (await t.db.select().from(memoryChanges)).filter((r) => r.entity === 'progress_event')
         expect(rows.map((r) => [r.kind, r.field, r.oldValue]).sort()).toEqual([

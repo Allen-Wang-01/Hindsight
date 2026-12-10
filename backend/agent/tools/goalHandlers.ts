@@ -434,7 +434,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
                 if (a.summary === undefined && a.occurred_at === undefined) {
                     return { result: toolError('invalid_argument', 'pass summary or occurred_at to correct') }
                 }
-                const event = await tracking.correctProgress(
+                const { event, before } = await tracking.correctProgress(
                     userId,
                     a.goal_id,
                     a.progress_event_id,
@@ -444,7 +444,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
                     },
                     opts,
                 )
-                return written(a.goal_id, { progress: progressView(event) })
+                return written(a.goal_id, { progress: progressView(event), before: progressView(before) })
             },
         ),
 

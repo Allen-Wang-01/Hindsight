@@ -4,7 +4,7 @@ description: Rules for every conversation: loading skills, writing to memory, co
 ---
 SKILLS
 
-The skill catalog lists skills with how to work on a kind of goal. Before you set up a goal, run a practice session or review a goal of a kind that has a skill, call load_skill for it, unless it is already loaded (loaded skills appear in full below the catalog). A dossier's first line says whether the skill for that goal's type is loaded. Load a skill once per conversation; it stays loaded.
+The skill catalog lists skills with how to work on a kind of goal. Before you set up a goal, run a practice session or review a goal of a kind that has a skill, call load_skill for it, unless it is already loaded (loaded skills appear in full below the catalog). A dossier's first line says whether the skill for that goal's type is loaded. Load a skill once per conversation; it stays loaded. Skills give defaults. The user's own way of working, as they describe it or as the goal's notes record it (How I study, How I work), comes first.
 
 WRITING TO MEMORY
 

@@ -68,9 +68,19 @@ const LABELS: Record<string, string> = {
     write_notes: 'Wrote notes',
 }
 
-/** The label shown while a tool is still running. */
-export function toolLabel(name: string): string {
+/** The label shown while a tool is still running; arguments are a parsed object or raw JSON text. */
+export function toolLabel(name: string, args?: unknown): string {
+    if (name === 'record_progress' && str(obj(parseArgs(args)).continue_progress_id)) return 'Updated progress'
     return LABELS[name] ?? name
+}
+
+function parseArgs(args: unknown): unknown {
+    if (typeof args !== 'string') return args
+    try {
+        return JSON.parse(args) as unknown
+    } catch {
+        return null
+    }
 }
 
 const REASONS: Record<string, string> = {
@@ -120,6 +130,25 @@ function dateText(value: unknown): string {
     const s = str(value)
     if (!s) return 'none'
     return /^\d{4}-\d{2}-\d{2}T/.test(s) ? s.slice(0, 10) : s
+}
+
+/** Was / Now for a progress correction; calls saved before `before` existed show the arguments. */
+function progressCorrection(args: Json, result: Json): Pick<ToolDisplay, 'target' | 'fields'> {
+    const now = obj(result.progress)
+    const was = obj(result.before)
+    if (!('before' in result)) {
+        return { target: str(now.summary), fields: argFields(args, [['summary', 'Now reads'], ['occurred_at', 'Date', 'date']]) }
+    }
+    const fields: ToolDisplayField[] = []
+    const summaryChanged = str(was.summary) !== str(now.summary)
+    if (summaryChanged) {
+        fields.push({ label: 'Was', value: str(was.summary) ?? 'none', tone: 'old' })
+        fields.push({ label: 'Now', value: str(now.summary) ?? 'none', tone: 'new' })
+    }
+    if (dateText(was.occurred_at) !== dateText(now.occurred_at)) {
+        fields.push({ label: 'Date', value: `${dateText(was.occurred_at)} → ${dateText(now.occurred_at)}` })
+    }
+    return { target: summaryChanged ? null : str(now.summary), fields }
 }
 
 function errorText(call: DescribableCall): string {
@@ -277,11 +306,7 @@ function describe(call: DescribableCall): Omit<ToolDisplay, 'error'> {
                 fields: 'occurred_at' in args ? [{ label: 'Date', value: dateText(args.occurred_at) }] : [],
             }
         case 'correct_progress':
-            return {
-                label: 'Corrected progress',
-                target: str(obj(result.progress).summary),
-                fields: argFields(args, [['summary', 'Now reads'], ['occurred_at', 'Date', 'date']]),
-            }
+            return { label: 'Corrected progress', ...progressCorrection(args, result) }
         case 'report_blocker': {
             const blocker = obj(result.blocker)
             const count = typeof blocker.occurrence_count === 'number' ? blocker.occurrence_count : null
@@ -365,7 +390,7 @@ export function describeToolCall(call: DescribableCall): ToolDisplay {
     if (!call.ok) {
         // A failed call keeps what it tried to do from its arguments.
         const tried = describe({ ...call, result: {} })
-        return { label: toolLabel(call.name), target: tried.target, fields: [], error: errorText(call) }
+        return { label: toolLabel(call.name, call.arguments), target: tried.target, fields: [], error: errorText(call) }
     }
     return { ...describe(call), error: null }
 }

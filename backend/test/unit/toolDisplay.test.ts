@@ -162,6 +162,34 @@ describe('describeToolCall', () => {
         expect(full).toMatchObject({ label: 'Remembered', target: 'Has a cat', error: expect.stringContaining('Memory is full') })
     })
 
+    it('shows a progress correction as Was / Now', () => {
+        const before = { event_id: 'p1', summary: '2 rounds, 6/8', occurred_at: '2026-12-10T08:00:00.000Z' }
+        expect(
+            call('correct_progress', { summary: '2 rounds, 5/8' }, { before, progress: { ...before, summary: '2 rounds, 5/8' } }),
+        ).toMatchObject({
+            label: 'Corrected progress',
+            target: null,
+            fields: [
+                { label: 'Was', value: '2 rounds, 6/8', tone: 'old' },
+                { label: 'Now', value: '2 rounds, 5/8', tone: 'new' },
+            ],
+        })
+        expect(
+            call('correct_progress', {}, { before, progress: { ...before, occurred_at: '2026-12-09T12:00:00.000Z' } }),
+        ).toMatchObject({ target: '2 rounds, 6/8', fields: [{ label: 'Date', value: '2026-12-10 → 2026-12-09' }] })
+        expect(call('correct_progress', { summary: 'x' }, { progress: { summary: 'x' } })).toMatchObject({
+            target: 'x',
+            fields: [{ label: 'Now reads', value: 'x' }],
+        })
+    })
+
+    it('labels a running record_progress from its arguments', () => {
+        expect(toolLabel('record_progress', '{"goal_id":"g1","summary":"s"}')).toBe('Recorded progress')
+        expect(toolLabel('record_progress', '{"goal_id":"g1","summary":"s","continue_progress_id":"p1"}')).toBe('Updated progress')
+        expect(toolLabel('record_progress', '{not json')).toBe('Recorded progress')
+        expect(toolLabel('record_progress', { continue_progress_id: 'p1' })).toBe('Updated progress')
+    })
+
     it('falls back to the tool name for unknown tools', () => {
         expect(toolLabel('search_records')).toBe('search_records')
         expect(call('search_records', {}, {})).toMatchObject({ label: 'search_records', fields: [] })

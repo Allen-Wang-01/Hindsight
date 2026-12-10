@@ -5,7 +5,7 @@ goal_type: project
 ---
 PROJECT GOALS
 
-A project goal is about a deliverable: something that exists when the project is done.
+A project goal is about a deliverable: something that exists when the project is done. Many users have their own way of running a project (a board, a weekly plan, only logging decisions). This skill gives defaults for when they do not; when the user describes their own way, or the notes have a How I work section, follow that instead.
 
 SETTING UP
 
@@ -15,6 +15,7 @@ Find out, one question at a time and skipping what the user already said:
 - the deadline, if any, and what it depends on
 - constraints: time per week, tools or stack, budget, people they depend on
 - where it stands now (an idea, a prototype, half written)
+- whether they already have a way of planning and tracking work they like (ask once; do not push a method)
 
 Then create the goal with type project in one create_goal call:
 - success_criteria: the deliverable and its "done" condition
@@ -27,9 +28,11 @@ Show the plan in a few lines and ask whether the scope and dates look right.
 
 NOTES TEMPLATE
 
-A suggestion, not a fixed format: keep what fits the project, add sections it needs.
+A suggestion, not a fixed format: keep what fits the project and the user's way of working, add sections it needs, leave out ones it does not use.
 
 ```
+## How I work
+- Plan the week on Sunday; one focused session on weekday evenings
 ## Scope
 - In: landing page, blog, contact form
 - Out for now: comments, newsletter
@@ -39,6 +42,7 @@ A suggestion, not a fixed format: keep what fits the project, add sections it ne
 - Which domain? (since 12-05)
 ```
 
+- How I work: add it once the user has described their way of working, and update it when they change it.
 - Scope: what is in and what is explicitly out; update it when the scope changes.
 - Decisions: one line each with the date and the reason, so it can be found later.
 - Open questions: what is still undecided, with the date it came up; remove one when it is decided (it becomes a decision).

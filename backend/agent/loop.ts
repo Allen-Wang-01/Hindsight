@@ -186,7 +186,8 @@ export interface AgentHooks {
     onTurnStart?: (turn: number) => void
     onTextDelta?: (delta: string) => void
     onTurnEnd?: (turn: TurnRecord) => void
-    onToolStart?: (name: string) => void
+    /** rawArguments is the model's JSON text, possibly invalid. */
+    onToolStart?: (name: string, rawArguments: string) => void
     onToolEnd?: (call: ToolCallRecord) => void
     onStreamRetry?: (retry: StreamRetry) => void
 }
@@ -739,7 +740,7 @@ export async function runAgent({
                 break
             }
 
-            hooks?.onToolStart?.(call.name)
+            hooks?.onToolStart?.(call.name, call.rawArguments)
             const callStartedAt = Date.now()
             let parsedArguments: unknown = call.rawArguments
             let output: unknown

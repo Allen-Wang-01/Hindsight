@@ -90,7 +90,7 @@ export async function correctProgress(
     eventId: string,
     input: { summary?: string; occurredAt?: Date },
     opts: MutationOptions = {},
-): Promise<ProgressEvent> {
+): Promise<{ event: ProgressEvent; before: ProgressEvent }> {
     const patch: { summary?: string; occurredAt?: Date } = {}
     if (input.summary !== undefined) patch.summary = requireTitle(input.summary, 'summary')
     if (input.occurredAt !== undefined) patch.occurredAt = input.occurredAt
@@ -124,7 +124,7 @@ export async function correctProgress(
                 newValue: patch.occurredAt.toISOString(),
             })
         }
-        if (changes.length === 0) return { result: event, changes }
+        if (changes.length === 0) return { result: { event, before: event }, changes }
         const fields = new Set(changes.map((c) => c.field))
         const updated = await progressRepo.update(
             goal.id,
@@ -135,7 +135,7 @@ export async function correctProgress(
             },
             tx,
         )
-        return { result: updated!, changes }
+        return { result: { event: updated!, before: event }, changes }
     })
     return result
 }

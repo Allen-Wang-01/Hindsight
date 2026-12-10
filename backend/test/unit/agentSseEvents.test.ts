@@ -66,11 +66,11 @@ describe('sse events', () => {
         hooks.onTurnStart?.(1);
         hooks.onTextDelta?.('Check');
         hooks.onTextDelta?.('ing.');
-        hooks.onToolStart?.('search_records');
+        hooks.onToolStart?.('search_records', '{}');
         hooks.onToolEnd?.(TOOL_CALL);
         hooks.onTurnEnd?.(TURN);
         hooks.onTurnStart?.(2);
-        hooks.onToolStart?.('get_record');
+        hooks.onToolStart?.('get_record', '{}');
 
         expect(events).toEqual([
             { type: 'turn_start', turn: 1 },
@@ -90,7 +90,7 @@ describe('sse events', () => {
         const hooks = createSseHooks(emit, { label: name => `Label ${name}`, describe: () => display });
 
         hooks.onTurnStart?.(1);
-        hooks.onToolStart?.('search_records');
+        hooks.onToolStart?.('search_records', '{}');
         hooks.onToolEnd?.(TOOL_CALL);
 
         expect(events.slice(1)).toEqual([

@@ -260,8 +260,8 @@ export function createRunTracer(meta: RunTracerMeta): RunTracer {
             outer?.onTurnEnd?.(turn)
         },
 
-        onToolStart(name) {
-            outer?.onToolStart?.(name)
+        onToolStart(name, rawArguments) {
+            outer?.onToolStart?.(name, rawArguments)
         },
 
         onToolEnd(call) {

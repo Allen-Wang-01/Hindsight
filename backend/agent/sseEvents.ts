@@ -59,7 +59,7 @@ export type EmitSseEvent = (event: AgentSseEvent) => void
 
 /** Optional readable text for tool events; the evidence review demo passes none. */
 export interface ToolDescriber {
-    label: (name: string) => string
+    label: (name: string, rawArguments: string) => string
     describe: (call: ToolCallRecord) => ToolDisplay
 }
 
@@ -79,10 +79,10 @@ export function createSseHooks(emit: EmitSseEvent, describer?: ToolDescriber): A
         onTextDelta(delta) {
             emit({ type: 'reasoning_delta', turn: currentTurn, delta })
         },
-        onToolStart(name) {
+        onToolStart(name, rawArguments) {
             emit(
                 describer
-                    ? { type: 'tool_start', turn: currentTurn, name, label: describer.label(name) }
+                    ? { type: 'tool_start', turn: currentTurn, name, label: describer.label(name, rawArguments) }
                     : { type: 'tool_start', turn: currentTurn, name },
             )
         },
