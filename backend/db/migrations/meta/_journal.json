@@ -78,6 +78,13 @@
       "when": 1796895238282,
       "tag": "0010_little_siren",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796896147697,
+      "tag": "0011_amazing_jubilee",
+      "breakpoints": true
     }
   ]
 }

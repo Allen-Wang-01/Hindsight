@@ -5,11 +5,13 @@ import type { Db } from '../db/types.js'
 import { computeStatus, type StatusResult } from '../domain/goalStatus.js'
 import { now } from '../lib/clock.js'
 import * as blockerRepo from '../repositories/blockerRepository.js'
+import * as notesRepo from '../repositories/goalNotesRepository.js'
 import * as goalRepo from '../repositories/goalRepository.js'
 import * as milestoneRepo from '../repositories/milestoneRepository.js'
 import * as progressRepo from '../repositories/progressEventRepository.js'
 import * as todoRepo from '../repositories/todoRepository.js'
 import { NotFoundError } from './errors.js'
+import { notesView, type NotesView } from './goalNotesService.js'
 
 export const RECENT_PROGRESS_LIMIT = 10
 
@@ -23,6 +25,7 @@ export interface GoalDossier {
     milestoneProgress: { done: number; total: number }
     openTodos: Todo[]
     openBlockers: Blocker[]
+    notes: NotesView
     /** Not yet folded into goal.progressSummary, newest first, up to RECENT_PROGRESS_LIMIT. */
     recentProgress: ProgressEvent[]
     /** Latest progress of any kind, summarized or not. */
@@ -43,13 +46,14 @@ export async function getDossier(userId: string, goalId: string, db: Db = pg): P
     return db.transaction(
         async (tx) => {
             // Sent together; child rows are discarded unless the goal belongs to the user.
-            const [goal, milestones, openTodos, openBlockers, recentProgress, lastProgressAt] = await Promise.all([
+            const [goal, milestones, openTodos, openBlockers, recentProgress, lastProgressAt, notes] = await Promise.all([
                 goalRepo.findById(userId, goalId, tx),
                 milestoneRepo.listByGoal(goalId, tx),
                 todoRepo.listByGoal(goalId, { status: 'open' }, tx),
                 blockerRepo.listByGoal(goalId, { status: 'open' }, tx),
                 progressRepo.listUnsummarized(goalId, { limit: RECENT_PROGRESS_LIMIT }, tx),
                 progressRepo.lastOccurredAt(goalId, tx),
+                notesRepo.findByGoal(goalId, tx),
             ])
             if (!goal) throw new NotFoundError('goal', goalId)
             return {
@@ -63,6 +67,7 @@ export async function getDossier(userId: string, goalId: string, db: Db = pg): P
                 },
                 openTodos,
                 openBlockers,
+                notes: notesView(notes),
                 recentProgress,
                 lastProgressAt,
                 nextStep: pickNextStep(openTodos, milestones),

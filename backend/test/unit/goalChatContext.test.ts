@@ -255,6 +255,6 @@ describe('buildGoalChatSpec', () => {
         expect(spec).toMatchObject({ callSite: GOAL_CHAT_CALL_SITE, promptVersion: 'goal-v6', name: 'goal_chat' })
         expect(spec.budget).toEqual({ maxTurns: 8, maxToolCalls: 12, maxInputTokens: 300_000, maxCostUsd: 0.2 })
         expect(spec.traceInput.input).toEqual({ sessionId: 's1', message: 'new' })
-        expect(Object.keys(spec.handlers)).toHaveLength(20)
+        expect(Object.keys(spec.handlers)).toHaveLength(23)
     })
 })

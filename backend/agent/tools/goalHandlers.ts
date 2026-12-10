@@ -1,4 +1,4 @@
-// Goal chat tool handlers: goal tools here, user memory and skill tools from their own files.
+// Goal chat tool handlers: goal tools here, notes, user memory and skill tools from their own files.
 import { z } from 'zod'
 import { pg } from '../../db/client.js'
 import type { Blocker, Goal, GoalProposal, Milestone, ProgressEvent, Todo } from '../../db/schema/index.js'
@@ -15,6 +15,7 @@ import { requireDate } from '../../services/validate.js'
 import { renderDossier } from '../dossierRender.js'
 import { describeProposal } from '../proposalRender.js'
 import { searchHistory } from './historySearch.js'
+import { createNotesHandlers } from './notesTools.js'
 import { createSkillHandlers, createSkillState, skillHint, type SkillState } from './skillTools.js'
 import { toolError } from './types.js'
 import type { ToolHandler, ToolOutcome } from './types.js'
@@ -180,6 +181,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
                         }),
                     )
                     .optional(),
+                notes: optionalText,
             }),
             db,
             async (a, { userId, opts }) => {
@@ -195,6 +197,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
                             dueDate: td.due_date ?? null,
                             milestoneIndex: td.milestone_index ?? null,
                         })),
+                        notes: a.notes ?? null,
                     },
                     opts,
                 )
@@ -499,6 +502,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
                 searchHistory(userId, a, { db, sessionId: opts.source?.sessionId, embed: deps.embed }),
         ),
 
+        ...createNotesHandlers(db),
         ...createUserMemoryHandlers(db),
         ...createSkillHandlers(db, skills),
     }

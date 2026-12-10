@@ -2,12 +2,14 @@ import { pg } from '../db/client.js'
 import type { Goal, Milestone, Todo } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
 import * as goalRepo from '../repositories/goalRepository.js'
+import * as notesRepo from '../repositories/goalNotesRepository.js'
 import * as changeRepo from '../repositories/memoryChangeRepository.js'
 import * as milestoneRepo from '../repositories/milestoneRepository.js'
 import * as progressRepo from '../repositories/progressEventRepository.js'
 import * as todoRepo from '../repositories/todoRepository.js'
 import { now } from '../lib/clock.js'
 import { DomainValidationError, NotFoundError } from './errors.js'
+import { normalizeInitialNotes } from './goalNotesService.js'
 import {
     changedPatch,
     diffFields,
@@ -37,6 +39,8 @@ export interface CreateGoalInput {
 export interface InitialPlanInput {
     milestones?: { title: string; dueDate?: string | null }[]
     todos?: { title: string; dueDate?: string | null; milestoneIndex?: number | null }[]
+    /** Initial goal notes (Markdown), saved as notes version 1. */
+    notes?: string | null
 }
 
 export type GoalFieldsInput = Partial<Omit<CreateGoalInput, 'type'>>
@@ -73,6 +77,7 @@ export async function createGoal(
         }
         return { title: requireTitle(td.title, 'todo title'), dueDate: requireDate(td.dueDate ?? null), index }
     })
+    const notes = normalizeInitialNotes(input.notes)
 
     return db.transaction(async (tx) => {
         const at = now()
@@ -94,6 +99,10 @@ export async function createGoal(
             const values = { title: td.title, dueDate: td.dueDate, milestoneId }
             const todo = await todoRepo.insert({ goalId: goal.id, ...values, position }, tx)
             changes.push({ entity: 'todo', entityId: todo.id, kind: 'create', newValue: values })
+        }
+
+        if (notes !== null) {
+            await notesRepo.save({ goalId: goal.id, content: notes, version: 1, at, ...sourceColumns(opts.source) }, tx)
         }
 
         await changeRepo.insertMany(

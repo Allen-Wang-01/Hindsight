@@ -119,7 +119,7 @@ describe('consolidateGoal', () => {
         expect(after.lastProgressAt).toEqual(before.lastProgressAt)
 
         const text = renderDossier(after)
-        expect(text).toContain('Earlier progress (summary):\n  Studied lessons 1 to 5 steadily, one a day.')
+        expect(text).toContain('  Earlier (summary): Studied lessons 1 to 5 steadily, one a day.')
         expect(text).not.toContain('Studied lesson 1\n')
         expect(text).toContain(`Studied lesson ${SUMMARY_BATCH + 1}`)
     })

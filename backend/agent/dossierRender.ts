@@ -12,6 +12,9 @@ export const DOSSIER_OPEN_TODOS_LIMIT = 25
 export const DOSSIER_OPEN_BLOCKERS_LIMIT = 10
 export const DOSSIER_DONE_MILESTONES_LIMIT = 5
 
+/** Marks where the notes text starts and ends; not part of the notes. */
+const NOTES_FENCE = '~~~~~'
+
 function plural(n: number, word: string): string {
     return `${n} ${word}${n === 1 ? '' : 's'}`
 }
@@ -30,7 +33,8 @@ export function describeReason(reason: StatusReason): string {
 }
 
 export function renderDossier(dossier: GoalDossier): string {
-    const { goal, status, milestones, milestoneProgress, openTodos, openBlockers, recentProgress, nextStep } = dossier
+    const { goal, status, milestones, milestoneProgress, openTodos, openBlockers, notes, recentProgress, nextStep } =
+        dossier
     const lines: string[] = []
 
     lines.push(`Goal ${goal.id} (version ${dossier.version}) · ${goal.type} · "${goal.title}"`)
@@ -94,14 +98,21 @@ export function renderDossier(dossier: GoalDossier): string {
         lines.push(`  ...and ${openBlockers.length - DOSSIER_OPEN_BLOCKERS_LIMIT} more`)
     }
 
-    if (goal.progressSummary) {
-        lines.push('Earlier progress (summary):')
-        lines.push(`  ${goal.progressSummary.replace(/\n+/g, ' ')}`)
+    lines.push('')
+    if (notes.version === 0) {
+        lines.push('Notes: none yet. Start them with write_notes.')
+    } else {
+        lines.push(`Notes (version ${notes.version}; change them with edit_notes, base_version ${notes.version}):`)
+        lines.push(NOTES_FENCE, notes.content, NOTES_FENCE)
     }
-    lines.push(`Recent progress (latest first, up to ${recentProgress.length}):`)
-    if (recentProgress.length === 0) lines.push('  (none)')
+
+    lines.push('Timeline (latest first):')
+    if (recentProgress.length === 0 && !goal.progressSummary) lines.push('  (none)')
     for (const e of recentProgress) {
-        lines.push(`  - ${e.id} ${day(e.occurredAt)} [${e.kind}] ${e.summary}`)
+        lines.push(`  - ${day(e.occurredAt)} · ${e.id} [${e.kind}] ${e.summary}`)
+    }
+    if (goal.progressSummary) {
+        lines.push(`  Earlier (summary): ${goal.progressSummary.replace(/\n+/g, ' ')}`)
     }
 
     lines.push('')

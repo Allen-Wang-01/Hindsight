@@ -60,6 +60,9 @@ const LABELS: Record<string, string> = {
     update_memory: 'Updated memory',
     forget: 'Forgot',
     load_skill: 'Loaded skill',
+    read_notes: 'Read notes',
+    edit_notes: 'Updated notes',
+    write_notes: 'Wrote notes',
 }
 
 /** The label shown while a tool is still running. */
@@ -85,6 +88,11 @@ const REASONS: Record<string, string> = {
     memory_full: 'Memory is full; older memories need to be merged or forgotten first',
     memory_not_active: 'That memory was already forgotten',
     memory_already_active: 'That memory is already active',
+    stale_version: 'The notes had changed since they were read',
+    no_match: 'The text to replace was not found in the notes',
+    multiple_matches: 'The text to replace appears more than once in the notes',
+    notes_too_long: 'The notes would be too long',
+    empty_edit: 'The edit changed nothing',
 }
 
 const ERRORS: Record<string, string> = {
@@ -143,6 +151,17 @@ function dossierTitle(result: Json): string | null {
     const first = str(result.dossier)?.split('\n')[0] ?? ''
     const match = /· "(.*)"$/.exec(first)
     return match?.[1] ?? null
+}
+
+/** Each edit as the text it replaced and the text it put in. */
+function noteEditFields(args: Json): ToolDisplayField[] {
+    const edits = Array.isArray(args.edits) ? args.edits.map(obj) : []
+    return edits.flatMap((e) => {
+        const was = str(e.old_text)
+        const now = str(e.new_text)
+        if (!was) return []
+        return now ? [{ label: 'Was', value: was }, { label: 'Now', value: now }] : [{ label: 'Removed', value: was }]
+    })
 }
 
 function hitsOf(result: Json): ToolDisplayHit[] {
@@ -314,6 +333,14 @@ function describe(call: DescribableCall): Omit<ToolDisplay, 'error'> {
         }
         case 'forget':
             return { label: 'Forgot', target: str(obj(result.forgotten).content), fields: [] }
+        case 'read_notes':
+            return { label: 'Read notes', target: null, fields: [] }
+        case 'edit_notes':
+            return { label: 'Updated notes', target: null, fields: noteEditFields(args) }
+        case 'write_notes': {
+            const lines = typeof args.content === 'string' ? args.content.trim().split('\n').length : 0
+            return { label: 'Wrote notes', target: null, fields: [{ label: 'Length', value: `${lines} line${lines === 1 ? '' : 's'}` }] }
+        }
         case 'load_skill':
             return { label: 'Loaded skill', target: str(result.skill) ?? str(args.name), fields: [] }
         default:

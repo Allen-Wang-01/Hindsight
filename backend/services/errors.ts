@@ -28,6 +28,11 @@ export type DomainErrorCode =
     | 'memory_full'
     | 'memory_not_active'
     | 'memory_already_active'
+    | 'stale_version'
+    | 'no_match'
+    | 'multiple_matches'
+    | 'notes_too_long'
+    | 'empty_edit'
 
 /** Another run is already answering in this session. */
 export class SessionBusyError extends Error {

@@ -71,7 +71,7 @@ describe('goal tool registry', () => {
     it('defines exactly the tools that have handlers', () => {
         const defined = GOAL_TOOLS.map((tool) => (tool as { name: string }).name).sort()
         expect(defined).toEqual(Object.keys(handlers).sort())
-        expect(defined).toHaveLength(20)
+        expect(defined).toHaveLength(23)
     })
 })
 
@@ -381,7 +381,8 @@ describe('rendered dossier', () => {
         expect(text).toContain(`[ ] ${dossier.milestones[0]!.id} "Grammar" · due 2026-11-20`)
         expect(text).toContain(`- ${dossier.openTodos[0]!.id} "Chapter 1" · milestone ${dossier.milestones[0]!.id}`)
         expect(text).toContain(`${blocker.blocker_id} "Tired after work" · reported 2 times`)
-        expect(text).toContain('2026-11-27 [progress] Studied kanji')
+        expect(text).toContain(`- 2026-11-27 · ${dossier.recentProgress[0]!.id} [progress] Studied kanji`)
+        expect(text).toContain('Notes: none yet.')
         expect(text).toContain(`Next step: todo ${dossier.openTodos[0]!.id} "Chapter 1"`)
     })
 })
