@@ -59,6 +59,7 @@ const LABELS: Record<string, string> = {
     remember: 'Remembered',
     update_memory: 'Updated memory',
     forget: 'Forgot',
+    load_skill: 'Loaded skill',
 }
 
 /** The label shown while a tool is still running. */
@@ -313,6 +314,8 @@ function describe(call: DescribableCall): Omit<ToolDisplay, 'error'> {
         }
         case 'forget':
             return { label: 'Forgot', target: str(obj(result.forgotten).content), fields: [] }
+        case 'load_skill':
+            return { label: 'Loaded skill', target: str(result.skill) ?? str(args.name), fields: [] }
         default:
             return { label: toolLabel(call.name), target: null, fields: [] }
     }

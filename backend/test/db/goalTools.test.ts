@@ -7,6 +7,7 @@ vi.mock('../../db/client.js', () => ({ pg: {}, closeDb: async () => {} }))
 
 const { createGoalHandlers } = await import('../../agent/tools/goalHandlers.js')
 const { GOAL_TOOLS } = await import('../../agent/tools/goalTools.js')
+const { createSkillState } = await import('../../agent/tools/skillTools.js')
 const goals = await import('../../services/goalService.js')
 const dossiers = await import('../../services/dossierService.js')
 const evidenceRepo = await import('../../repositories/evidenceRepository.js')
@@ -70,7 +71,7 @@ describe('goal tool registry', () => {
     it('defines exactly the tools that have handlers', () => {
         const defined = GOAL_TOOLS.map((tool) => (tool as { name: string }).name).sort()
         expect(defined).toEqual(Object.keys(handlers).sort())
-        expect(defined).toHaveLength(19)
+        expect(defined).toHaveLength(20)
     })
 })
 
@@ -513,5 +514,40 @@ describe('user memory tools', () => {
         const other = await insertTestUser(t.db)
         const foreign = await call('forget', { memory_id }, ctx({ userId: other.id }))
         expect(res(foreign).error).toMatchObject({ code: 'not_found' })
+    })
+})
+
+describe('skill tools', () => {
+    let skillHandlers: ReturnType<typeof createGoalHandlers>
+
+    beforeEach(() => {
+        skillHandlers = createGoalHandlers(t.db, { skills: createSkillState() })
+    })
+
+    function callSkill(name: string, args: Record<string, unknown>) {
+        return skillHandlers[name]!(args, ctx())
+    }
+
+    it('returns a skill once, then says it is already loaded', async () => {
+        const first = await callSkill('load_skill', { name: 'learning' })
+        expect(res(first)).toMatchObject({ skill: 'learning', content: expect.stringContaining('LEARNING GOALS') })
+
+        const again = await callSkill('load_skill', { name: 'learning' })
+        expect(res(again)).toEqual({ skill: 'learning', note: expect.any(String) })
+    })
+
+    it('rejects core and unknown names', async () => {
+        expect(res(await callSkill('load_skill', { name: 'core' })).error).toMatchObject({ reason: 'unknown_skill' })
+        expect(res(await callSkill('load_skill', { name: 'cooking' })).error).toMatchObject({ reason: 'unknown_skill' })
+    })
+
+    it('reminds to load the skill on a dossier read until it is loaded', async () => {
+        const goal = await newGoal()
+        const before = res(await callSkill('get_goal_dossier', { goal_id: goal.id }))
+        expect(before.skill_not_loaded).toMatch(/^learning: call load_skill/)
+
+        await callSkill('load_skill', { name: 'learning' })
+        const after = res(await callSkill('get_goal_dossier', { goal_id: goal.id }))
+        expect(after).not.toHaveProperty('skill_not_loaded')
     })
 })

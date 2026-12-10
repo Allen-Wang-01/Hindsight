@@ -48,12 +48,13 @@ export async function listByUser(
         .limit(opts.limit)
 }
 
-export async function updateWorkingSet(
+/** Saves what a run leaves behind: the working set and the skills loaded so far. */
+export async function saveRunState(
     sessionId: string,
-    workingSet: WorkingSetEntry[],
+    state: { workingSet: WorkingSetEntry[]; loadedSkills: string[] },
     db: Db = pg,
 ): Promise<void> {
-    await db.update(sessions).set({ workingSet }).where(eq(sessions.id, sessionId))
+    await db.update(sessions).set(state).where(eq(sessions.id, sessionId))
 }
 
 export async function touch(sessionId: string, lastMessageAt: Date, db: Db = pg): Promise<void> {

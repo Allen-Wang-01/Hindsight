@@ -10,6 +10,7 @@ describe('isMemoryWrite', () => {
 
     it('ignores reads, failures, pure proposals and no-ops', () => {
         expect(isMemoryWrite('get_goal_dossier', true, { goal_id: 'g1', dossier: '...' })).toBe(false)
+        expect(isMemoryWrite('load_skill', true, { skill: 'learning', version: 'v', content: '...' })).toBe(false)
         expect(isMemoryWrite('record_progress', false, { error: {} })).toBe(false)
         expect(isMemoryWrite('set_goal_lifecycle', true, { goal_id: 'g1', pending_confirmation: {} })).toBe(false)
         expect(isMemoryWrite('update_goal', true, { goal_id: 'g1', note: 'Nothing changed' })).toBe(false)

@@ -55,17 +55,18 @@ describe('sessionRepository', () => {
         expect(await sessionRepo.listByUser(other.id, { limit: 10 }, t.db)).toEqual([])
     })
 
-    it('updates the working set and last message time', async () => {
+    it('saves the run state and last message time', async () => {
         const session = await newSession()
         const entries = [
             { goalId: 'g1', version: 2, rendered: 'Goal one' },
             { goalId: 'g2', version: 1, rendered: 'Goal two' },
         ]
-        await sessionRepo.updateWorkingSet(session.id, entries, t.db)
+        await sessionRepo.saveRunState(session.id, { workingSet: entries, loadedSkills: ['learning'] }, t.db)
         await sessionRepo.touch(session.id, at('2026-11-02T08:00:00Z'), t.db)
 
         const row = await sessionRepo.findById(user.id, session.id, t.db)
         expect(row?.workingSet).toEqual(entries)
+        expect(row?.loadedSkills).toEqual(['learning'])
         expect(row?.lastMessageAt).toEqual(at('2026-11-02T08:00:00Z'))
     })
 

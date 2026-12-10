@@ -378,6 +378,40 @@ describe('sendMessage: failures', () => {
     })
 })
 
+describe('sendMessage: skills', () => {
+    it('keeps a loaded skill in the Skills section of later runs, without repeating its text in the history', async () => {
+        const first = await send(null, 'I want to learn Japanese', [
+            { calls: [{ name: 'load_skill', args: { name: 'learning' } }] },
+            { text: 'What level are you at?' },
+        ]).run
+        expect(first.manifest.preloaded.skills.map((s) => s.name)).toEqual(['core'])
+        expect((await sessionRow(first.sessionId))?.loadedSkills).toEqual(['learning'])
+
+        const second = send(first.sessionId, 'Beginner', [{ text: 'Got it.' }])
+        const { manifest } = await second.run
+        const text = requestText(second.fake.requests[0])
+        expect(manifest.preloaded.skills.map((s) => [s.name, s.via])).toEqual([
+            ['core', 'core'],
+            ['learning', 'session'],
+        ])
+        expect(manifest.preloaded.estimatedTokens.skills).toBeGreaterThan(0)
+        expect(text.split('LEARNING GOALS')).toHaveLength(2)
+        expect(text).toContain('[skill text omitted here: it is in the Skills section]')
+        expect(text.indexOf('===== skill: core')).toBeLessThan(text.indexOf('About the user'))
+    })
+
+    it('starts a new conversation with only the core skill', async () => {
+        await send(null, 'I want to learn Japanese', [
+            { calls: [{ name: 'load_skill', args: { name: 'learning' } }] },
+            { text: 'Sure.' },
+        ]).run
+        const { fake, run } = send(null, 'Hello', [{ text: 'Hi.' }])
+        const { manifest } = await run
+        expect(manifest.preloaded.skills.map((s) => s.name)).toEqual(['core'])
+        expect(requestText(fake.requests[0])).not.toContain('LEARNING GOALS')
+    })
+})
+
 describe('sendMessage: trace', () => {
     it('writes goal chat rows with the session, the manifest once, and dossier reads, but no full results', async () => {
         const goal = await goals.createGoal(user.id, { type: 'project', title: 'Ship v1' }, { db: t.db })

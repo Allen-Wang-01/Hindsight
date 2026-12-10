@@ -230,8 +230,9 @@ describe('renderUserMemory', () => {
 })
 
 describe('buildGoalChatSpec', () => {
-    it('orders the preamble prompt, user memory, history, active goals, proposals, working set, then the new message', () => {
+    it('orders the preamble prompt, skills, user memory, history, active goals, proposals, working set, then the new message', () => {
         const spec = buildGoalChatSpec({
+            skillsText: 'SKILLS',
             userMemoryText: 'ABOUT',
             history: [{ role: 'user', content: 'old' }],
             activeGoalsText: 'ACTIVE',
@@ -242,6 +243,7 @@ describe('buildGoalChatSpec', () => {
         })
         expect(spec.preamble.map(contentOf)).toEqual([
             GOAL_CHAT_SYSTEM_PROMPT,
+            'SKILLS',
             'ABOUT',
             'old',
             'ACTIVE',
@@ -250,9 +252,9 @@ describe('buildGoalChatSpec', () => {
             'new',
         ])
         expect(spec.preamble.at(-1)).toEqual({ role: 'user', content: 'new' })
-        expect(spec).toMatchObject({ callSite: GOAL_CHAT_CALL_SITE, promptVersion: 'goal-v5', name: 'goal_chat' })
+        expect(spec).toMatchObject({ callSite: GOAL_CHAT_CALL_SITE, promptVersion: 'goal-v6', name: 'goal_chat' })
         expect(spec.budget).toEqual({ maxTurns: 8, maxToolCalls: 12, maxInputTokens: 300_000, maxCostUsd: 0.2 })
         expect(spec.traceInput.input).toEqual({ sessionId: 's1', message: 'new' })
-        expect(Object.keys(spec.handlers)).toHaveLength(19)
+        expect(Object.keys(spec.handlers)).toHaveLength(20)
     })
 })

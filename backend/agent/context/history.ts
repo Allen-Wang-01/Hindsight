@@ -33,6 +33,11 @@ function stamp(d: Date): string {
 
 function renderResult(call: MessageToolCall): string {
     const result = call.result
+    // A loaded skill's text is in the Skills section from the next run on.
+    if (call.name === 'load_skill' && result !== null && typeof result === 'object' && 'content' in result) {
+        const { content: _content, ...rest } = result as { content: unknown }
+        return `${JSON.stringify(rest)}\n[skill text omitted here: it is in the Skills section]`
+    }
     // Dossier text reads better unescaped.
     if (result !== null && typeof result === 'object' && typeof (result as { dossier?: unknown }).dossier === 'string') {
         const { dossier, ...rest } = result as { dossier: string }

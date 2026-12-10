@@ -34,6 +34,8 @@ export const sessions = pgTable(
             .references(() => users.id, { onDelete: 'cascade' }),
         title: text('title'),
         workingSet: jsonb('working_set').$type<WorkingSetEntry[]>().notNull().default([]),
+        // Names of skills loaded with load_skill in this conversation.
+        loadedSkills: jsonb('loaded_skills').$type<string[]>().notNull().default([]),
         // Business time.
         lastMessageAt: timestamp('last_message_at', { withTimezone: true }),
         // Run lock: the run currently answering in this session, null when idle. Real time.

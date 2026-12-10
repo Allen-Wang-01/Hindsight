@@ -6,6 +6,7 @@ import type { Db } from '../db/types.js'
 import { loadActiveGoals } from '../agent/context/activeGoals.js'
 import { loadProposals } from '../agent/context/proposals.js'
 import { renderHistory } from '../agent/context/history.js'
+import { knownLoadedSkills, renderSkills } from '../agent/context/skills.js'
 import { loadUserMemory } from '../agent/context/userMemory.js'
 import { addToWorkingSet, refreshWorkingSet, renderWorkingSet } from '../agent/context/workingSet.js'
 import { createEstimator } from '../agent/context.js'
@@ -23,6 +24,7 @@ import type {
 import { createRunTracer } from '../agent/runTrace.js'
 import { buildGoalChatSpec } from '../agent/specs/goalChat.js'
 import { createGoalHandlers } from '../agent/tools/goalHandlers.js'
+import { createSkillState } from '../agent/tools/skillTools.js'
 import { isMemoryWrite } from '../agent/toolEffects.js'
 import { memoryJobs, type MemoryJobs } from './memoryUpkeep.js'
 import { now } from '../lib/clock.js'
@@ -62,8 +64,11 @@ export interface GoalChatManifest {
         droppedGoals: string[]
         history: { messages: number; omittedMessages: number; omittedResults: number }
         userMemories: { ids: string[] }
+        /** Skills in the Skills section at the start; skills loaded during the run show in their tool calls. */
+        skills: { name: string; version: string; via: 'core' | 'session' }[]
         estimatedTokens: {
             systemPrompt: number
+            skills: number
             userMemory: number
             history: number
             activeGoals: number
@@ -213,8 +218,11 @@ async function runInSession(
     ])
     const history = renderHistory(priorMessages)
     const workingSetText = renderWorkingSet(refreshed.entries)
+    const skills = renderSkills(session.loadedSkills)
+    const skillState = createSkillState(knownLoadedSkills(session.loadedSkills))
 
     const spec = buildGoalChatSpec({
+        skillsText: skills.text,
         userMemoryText: userMemory.text,
         history: history.items,
         activeGoalsText: activeGoals.text,
@@ -222,7 +230,7 @@ async function runInSession(
         workingSetText,
         userMessage: message,
         sessionId: session.id,
-        handlers: createGoalHandlers(db),
+        handlers: createGoalHandlers(db, { skills: skillState }),
     })
 
     const estimate = createEstimator().estimate
@@ -232,6 +240,7 @@ async function runInSession(
             activeGoals: { ids: activeGoals.goals.map((g) => g.goalId), total: activeGoals.totalActive },
             proposals: { pending: proposals.pending.map((p) => p.id), resolved: proposals.resolved.map((p) => p.id) },
             userMemories: { ids: userMemory.memories.map((m) => m.id) },
+            skills: skills.skills,
             workingSet: refreshed.entries.map((e) => ({ goalId: e.goalId, version: e.version })),
             refreshedGoals: refreshed.refreshed,
             droppedGoals: refreshed.dropped,
@@ -242,6 +251,7 @@ async function runInSession(
             },
             estimatedTokens: {
                 systemPrompt: estimate(spec.preamble.slice(0, 1)),
+                skills: estimate([{ role: 'developer', content: skills.text }]),
                 userMemory: estimate([{ role: 'developer', content: userMemory.text }]),
                 history: history.estimatedTokens,
                 activeGoals: estimate([{ role: 'developer', content: activeGoals.text }]),
@@ -320,7 +330,7 @@ async function runInSession(
             db,
         )
         await Promise.all([
-            sessionRepo.updateWorkingSet(session.id, workingSet, db),
+            sessionRepo.saveRunState(session.id, { workingSet, loadedSkills: [...skillState.loaded] }, db),
             sessionRepo.touch(session.id, now(), db),
         ])
 

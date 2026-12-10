@@ -1,4 +1,4 @@
-// Goal chat tool handlers: goal tools here, user memory tools from userMemoryTools.ts.
+// Goal chat tool handlers: goal tools here, user memory and skill tools from their own files.
 import { z } from 'zod'
 import { pg } from '../../db/client.js'
 import type { Blocker, Goal, GoalProposal, Milestone, ProgressEvent, Todo } from '../../db/schema/index.js'
@@ -15,6 +15,7 @@ import { requireDate } from '../../services/validate.js'
 import { renderDossier } from '../dossierRender.js'
 import { describeProposal } from '../proposalRender.js'
 import { searchHistory } from './historySearch.js'
+import { createSkillHandlers, createSkillState, skillHint, type SkillState } from './skillTools.js'
 import { toolError } from './types.js'
 import type { ToolHandler, ToolOutcome } from './types.js'
 import { createUserMemoryHandlers } from './userMemoryTools.js'
@@ -95,11 +96,11 @@ function parseOccurredAt(value: string): Date {
     return new Date(parsed)
 }
 
-async function readDossier(userId: string, goalId: string, db: Db): Promise<ToolOutcome> {
+async function readDossier(userId: string, goalId: string, db: Db, skills: SkillState): Promise<ToolOutcome> {
     const dossier = await getDossier(userId, goalId, db)
     const rendered = renderDossier(dossier)
     return {
-        result: { goal_id: goalId, version: dossier.version, dossier: rendered },
+        result: { goal_id: goalId, version: dossier.version, ...skillHint(skills, dossier.goal.type), dossier: rendered },
         goal: { goalId, version: dossier.version, rendered },
     }
 }
@@ -148,12 +149,15 @@ const correctionArg = z.boolean().optional()
 export interface GoalHandlerDeps {
     /** Query embedding for search_history; tests pass a fake. */
     embed?: EmbedTexts
+    /** Skills loaded in the conversation; one per run. */
+    skills?: SkillState
 }
 
 export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Record<string, ToolHandler> {
+    const skills = deps.skills ?? createSkillState()
     return {
         get_goal_dossier: validatedTool('get_goal_dossier', z.object({ goal_id: id }), db, (a, { userId }) =>
-            readDossier(userId, a.goal_id, db),
+            readDossier(userId, a.goal_id, db, skills),
         ),
 
         create_goal: validatedTool(
@@ -195,7 +199,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
                     opts,
                 )
                 // The dossier gives the model every new id in one consistent format.
-                return readDossier(userId, goal.id, db)
+                return readDossier(userId, goal.id, db, skills)
             },
         ),
 
@@ -496,6 +500,7 @@ export function createGoalHandlers(db: Db = pg, deps: GoalHandlerDeps = {}): Rec
         ),
 
         ...createUserMemoryHandlers(db),
+        ...createSkillHandlers(db, skills),
     }
 }
 

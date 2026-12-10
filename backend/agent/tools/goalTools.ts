@@ -1,6 +1,7 @@
-// Tool definitions for the goal chat agent (goal tools, then user memory tools). strict is false: handlers validate arguments themselves.
+// Tool definitions for the goal chat agent (goal tools, then user memory and skill tools). strict is false: handlers validate arguments themselves.
 import type OpenAI from 'openai'
 import { hashInput } from '../../lib/hash.js'
+import { SKILL_TOOLS } from './skillTools.js'
 import { USER_MEMORY_TOOLS } from './userMemoryTools.js'
 
 type JsonSchema = Record<string, unknown>
@@ -258,6 +259,7 @@ export const GOAL_TOOLS: OpenAI.Responses.Tool[] = [
         ['goal_id', 'blocker_id'],
     ),
     ...USER_MEMORY_TOOLS,
+    ...SKILL_TOOLS,
 ]
 
 /** Fingerprint of the definitions above, recorded on every goal chat trace row. */
