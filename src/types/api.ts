@@ -25,7 +25,8 @@ export interface ToolDisplayHit {
 export interface ToolDisplay {
     label: string
     target: string | null
-    fields: { label: string; value: string }[]
+    /** tone marks text a notes edit replaced (old) or put in (new). */
+    fields: { label: string; value: string; tone?: 'old' | 'new' }[]
     error: string | null
     /** Present for history searches. */
     hits?: ToolDisplayHit[]
@@ -136,6 +137,8 @@ export interface Goal {
     dueDate: string | null
     lifecycle: GoalLifecycle
     version: number
+    /** Earlier progress folded into one summary. */
+    progressSummary: string | null
     completedAt: string | null
     archivedAt: string | null
     createdAt: string
@@ -238,8 +241,20 @@ export interface GoalDetail {
     openTodos: Todo[]
     doneTodos: Todo[]
     openBlockers: Blocker[]
+    notes: GoalNotes
+    /** Not yet folded into goal.progressSummary, newest first. */
     recentProgress: ProgressEvent[]
     nextStep: NextStep
+    /** Titles of conversations the detail refers to; a missing id means the conversation was deleted. */
+    sessionTitles: Record<string, string | null>
+}
+
+/** A goal's notes: Markdown the agent keeps. Version 0 means none yet. */
+export interface GoalNotes {
+    content: string
+    version: number
+    updatedAt: string | null
+    sourceSessionId: string | null
 }
 
 export type ActivityItem =

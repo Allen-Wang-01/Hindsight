@@ -8,6 +8,7 @@ vi.mock('../../db/client.js', () => ({ pg: {}, closeDb: async () => {} }))
 const notes = await import('../../services/goalNotesService.js')
 const goals = await import('../../services/goalService.js')
 const dossiers = await import('../../services/dossierService.js')
+const sessionRepo = await import('../../repositories/sessionRepository.js')
 const { renderDossier } = await import('../../agent/dossierRender.js')
 const { createGoalHandlers } = await import('../../agent/tools/goalHandlers.js')
 const { describeToolCall } = await import('../../agent/toolDisplay.js')
@@ -184,6 +185,18 @@ describe('goal notes service', () => {
         expect(await goals.listGoals(user.id, {}, t.db)).toHaveLength(2)
     })
 
+    it('returns the notes and their source conversation title with the goal detail', async () => {
+        const goal = await newGoal()
+        const session = await sessionRepo.insert({ userId: user.id, title: 'Kanji drills' }, t.db)
+        await notes.writeNotes(user.id, goal.id, START, null, { db: t.db, source: { sessionId: session.id } })
+        const detail = await dossiers.getGoalDetail(user.id, goal.id, t.db)
+        expect(detail.notes).toMatchObject({ version: 1, content: START, sourceSessionId: session.id })
+        expect(detail.sessionTitles).toEqual({ [session.id]: 'Kanji drills' })
+
+        await notes.writeNotes(user.id, goal.id, 'From elsewhere', 1, { db: t.db, source: { sessionId: 'gone' } })
+        expect((await dossiers.getGoalDetail(user.id, goal.id, t.db)).sessionTitles).toEqual({})
+    })
+
     it('renders the notes in the dossier above the timeline', async () => {
         const goal = await newGoal({ notes: START })
         const text = renderDossier(await dossiers.getDossier(user.id, goal.id, t.db))
@@ -223,8 +236,8 @@ describe('notes tools', () => {
         expect(display).toMatchObject({
             label: 'Updated notes',
             fields: [
-                { label: 'Was', value: 'missed 1×' },
-                { label: 'Now', value: 'missed 2×' },
+                { label: 'Was', value: 'missed 1×', tone: 'old' },
+                { label: 'Now', value: 'missed 2×', tone: 'new' },
             ],
         })
     })

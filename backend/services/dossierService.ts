@@ -9,6 +9,7 @@ import * as notesRepo from '../repositories/goalNotesRepository.js'
 import * as goalRepo from '../repositories/goalRepository.js'
 import * as milestoneRepo from '../repositories/milestoneRepository.js'
 import * as progressRepo from '../repositories/progressEventRepository.js'
+import * as sessionRepo from '../repositories/sessionRepository.js'
 import * as todoRepo from '../repositories/todoRepository.js'
 import { NotFoundError } from './errors.js'
 import { notesView, type NotesView } from './goalNotesService.js'
@@ -134,15 +135,21 @@ export function groupByGoal<T extends { goalId: string }>(rows: T[]): Map<string
     return groups
 }
 
-/** The dossier plus completed todos, for the goal detail page. */
-export async function getGoalDetail(
-    userId: string,
-    goalId: string,
-    db: Db = pg,
-): Promise<GoalDossier & { doneTodos: Todo[] }> {
+export interface GoalDetail extends GoalDossier {
+    doneTodos: Todo[]
+    /** Titles of conversations the detail refers to (the notes' source); a missing id means it was deleted. */
+    sessionTitles: Record<string, string | null>
+}
+
+/** The dossier plus completed todos and source conversation titles, for the goal detail page. */
+export async function getGoalDetail(userId: string, goalId: string, db: Db = pg): Promise<GoalDetail> {
     const dossier = await getDossier(userId, goalId, db)
-    const doneTodos = await todoRepo.listByGoal(dossier.goal.id, { status: 'done' }, db)
-    return { ...dossier, doneTodos }
+    const sourceIds = dossier.notes.sourceSessionId ? [dossier.notes.sourceSessionId] : []
+    const [doneTodos, titles] = await Promise.all([
+        todoRepo.listByGoal(dossier.goal.id, { status: 'done' }, db),
+        sessionRepo.listTitles(userId, sourceIds, db),
+    ])
+    return { ...dossier, doneTodos, sessionTitles: Object.fromEntries(titles) }
 }
 
 /** Cheap version read for working-set cache checks. */

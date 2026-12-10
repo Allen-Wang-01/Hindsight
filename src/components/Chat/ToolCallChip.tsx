@@ -13,6 +13,8 @@ export interface ChipCall {
     durationMs: number | null
 }
 
+const TONE_CLASS = { old: styles.fieldOld, new: styles.fieldNew }
+
 function labelOf(call: ChipCall): string {
     return call.display?.label ?? call.name
 }
@@ -69,10 +71,11 @@ const CallDetails = ({ call, id }: { call: ChipCall; id: string }) => {
             {display?.error && <p className={styles.callError}>Failed: {display.error}</p>}
             {display && display.fields.length > 0 && (
                 <dl className={styles.callFields}>
-                    {display.fields.map((field) => (
-                        <div key={field.label}>
+                    {display.fields.map((field, i) => (
+                        // Labels repeat (several edits, two conversations on one day), so the index is the key.
+                        <div key={i}>
                             <dt>{field.label}</dt>
-                            <dd>{field.value}</dd>
+                            <dd className={field.tone ? TONE_CLASS[field.tone] : undefined}>{field.value}</dd>
                         </div>
                     ))}
                 </dl>

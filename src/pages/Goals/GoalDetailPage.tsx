@@ -7,6 +7,7 @@ import ActivityTimeline from '../../components/Goals/ActivityTimeline'
 import MemoryTab from '../../components/Goals/MemoryTab'
 import BlockerList from '../../components/Goals/BlockerList'
 import MilestoneTimeline from '../../components/Goals/MilestoneTimeline'
+import NotesPanel from '../../components/Goals/NotesPanel'
 import ProgressBar from '../../components/Goals/ProgressBar'
 import StatusBadge from '../../components/Goals/StatusBadge'
 import TodoList from '../../components/Goals/TodoList'
@@ -142,6 +143,16 @@ const GoalDetailPage = () => {
                                 ))}
                             </dl>
                         )}
+                    </section>
+
+                    <section className={styles.section}>
+                        <h2 className={styles.sectionTitle}>Notes</h2>
+                        <NotesPanel
+                            notes={data.notes}
+                            recentProgress={data.recentProgress}
+                            progressSummary={goal.progressSummary}
+                            sessionTitles={data.sessionTitles}
+                        />
                     </section>
 
                     <section className={styles.section}>

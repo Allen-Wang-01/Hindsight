@@ -3,6 +3,8 @@
 export interface ToolDisplayField {
     label: string
     value: string
+    /** Marks text an edit replaced (old) or put in (new). */
+    tone?: 'old' | 'new'
 }
 
 /** One search_history result, without its score. */
@@ -162,7 +164,8 @@ function noteEditFields(args: Json): ToolDisplayField[] {
         const was = str(e.old_text)
         const now = str(e.new_text)
         if (!was) return []
-        return now ? [{ label: 'Was', value: was }, { label: 'Now', value: now }] : [{ label: 'Removed', value: was }]
+        const old = { label: now ? 'Was' : 'Removed', value: was, tone: 'old' as const }
+        return now ? [old, { label: 'Now', value: now, tone: 'new' as const }] : [old]
     })
 }
 
