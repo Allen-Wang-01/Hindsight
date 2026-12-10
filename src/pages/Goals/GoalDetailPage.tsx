@@ -18,16 +18,17 @@ import { PRELOAD_PARAM } from '../Home/HomePage'
 import pageStyles from '../../styles/Page.module.scss'
 import styles from '../../components/Goals/Goals.module.scss'
 
-type Tab = 'overview' | 'activity' | 'memory'
+type Tab = 'overview' | 'notes' | 'activity' | 'memory'
 
 const TABS: { value: Tab; label: string }[] = [
     { value: 'overview', label: 'Overview' },
+    { value: 'notes', label: 'Notes' },
     { value: 'activity', label: 'Activity' },
     { value: 'memory', label: 'Memory' },
 ]
 
 function tabOf(raw: string | null): Tab {
-    return raw === 'activity' || raw === 'memory' ? raw : 'overview'
+    return raw === 'notes' || raw === 'activity' || raw === 'memory' ? raw : 'overview'
 }
 
 const ABOUT_FIELDS: { key: 'description' | 'motivation' | 'successCriteria' | 'baseline'; label: string }[] = [
@@ -146,16 +147,6 @@ const GoalDetailPage = () => {
                     </section>
 
                     <section className={styles.section}>
-                        <h2 className={styles.sectionTitle}>Notes</h2>
-                        <NotesPanel
-                            notes={data.notes}
-                            recentProgress={data.recentProgress}
-                            progressSummary={goal.progressSummary}
-                            sessionTitles={data.sessionTitles}
-                        />
-                    </section>
-
-                    <section className={styles.section}>
                         <h2 className={styles.sectionTitle}>Milestones</h2>
                         <MilestoneTimeline milestones={data.milestones} />
                     </section>
@@ -175,6 +166,15 @@ const GoalDetailPage = () => {
                         <BlockerList blockers={data.openBlockers} />
                     </section>
                 </div>
+            ) : tab === 'notes' ? (
+                <section className={styles.section}>
+                    <NotesPanel
+                        notes={data.notes}
+                        recentProgress={data.recentProgress}
+                        progressSummary={goal.progressSummary}
+                        sessionTitles={data.sessionTitles}
+                    />
+                </section>
             ) : tab === 'activity' ? (
                 <section className={styles.section}>
                     <ActivityTimeline goalId={goal.id} names={names} />
