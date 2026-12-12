@@ -16,6 +16,7 @@ const goalRepo = await import('../../repositories/goalRepository.js')
 const upkeep = await import('../../services/memoryUpkeep.js')
 const { SILENT_LOGGER } = await import('../../agent/loop.js')
 const messageRepo = await import('../../repositories/messageRepository.js')
+const userRepo = await import('../../repositories/userRepository.js')
 
 const START = new Date('2026-11-01T10:00:00Z')
 const HOUR = 60 * 60 * 1000
@@ -309,11 +310,24 @@ describe('listNeedingSummary', () => {
 describe('memory upkeep scheduler', () => {
     let ms: number
 
-    function scheduler(opts: { consolidate?: (userId: string, goalId: string) => Promise<unknown> } = {}) {
+    function scheduler(
+        opts: {
+            consolidate?: (userId: string, goalId: string) => Promise<unknown>
+            reflect?: (userId: string) => Promise<unknown>
+        } = {},
+    ) {
         const consolidate = vi.fn(opts.consolidate ?? (async () => {}))
         const summarize = vi.fn(async () => {})
-        const u = upkeep.createMemoryUpkeep({ db: t.db, consolidate, summarize, nowMs: () => ms, logger: SILENT_LOGGER })
-        return { u, consolidate, summarize }
+        const reflect = vi.fn(opts.reflect ?? (async () => {}))
+        const u = upkeep.createMemoryUpkeep({
+            db: t.db,
+            consolidate,
+            summarize,
+            reflect,
+            nowMs: () => ms,
+            logger: SILENT_LOGGER,
+        })
+        return { u, consolidate, summarize, reflect }
     }
 
     async function makeGoals(n: number) {
@@ -324,8 +338,36 @@ describe('memory upkeep scheduler', () => {
         return out
     }
 
-    beforeEach(() => {
+    beforeEach(async () => {
         ms = 1_000_000
+        // Reflected just now (real time), so only the reflection test below makes the user due.
+        await userRepo.markReflected(user.id, new Date(), t.db)
+    })
+
+    it('reflects for a user active since the last reflection, once a day, and not right after a message', async () => {
+        await makeGoals(1)
+        ms = Date.now() + 25 * 60 * 60_000
+        const session = await sessionRepo.insert({ userId: user.id }, t.db)
+        await messageRepo.insertUserMessage({ sessionId: session.id, content: 'hi', runId: 'r1', occurredAt: clock }, t.db)
+        const { u, reflect } = scheduler({
+            reflect: async (userId) => userRepo.markReflected(userId, new Date(ms), t.db),
+        })
+
+        // The message was just sent (real time): wait until the conversation is quiet.
+        ms = Date.now() + 10 * 60_000
+        await u.sweep()
+        expect(reflect).not.toHaveBeenCalled()
+
+        ms = Date.now() + 25 * 60 * 60_000
+        await u.sweep()
+        expect(reflect).toHaveBeenCalledWith(user.id)
+
+        // Reflected: not again within the day, nor without new activity.
+        ms += 2 * 60 * 60_000
+        await u.sweep()
+        ms += 48 * 60 * 60_000
+        await u.sweep()
+        expect(reflect).toHaveBeenCalledTimes(1)
     })
 
     it('runs due goals and idle conversations', async () => {

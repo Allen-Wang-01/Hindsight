@@ -1,6 +1,6 @@
 // Goal notes and their versions. Scoped by goalId; callers verify goal ownership first.
 import { randomUUID } from 'node:crypto'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import { goalNotes, goalNoteVersions, type GoalNotes } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
@@ -41,4 +41,10 @@ export async function save(values: SaveNotes, db: Db = pg): Promise<GoalNotes> {
     ])
     if (!row) throw new Error('Notes save returned no row')
     return row
+}
+
+/** findByGoal for several goals in one query; goals without notes are absent. */
+export async function listByGoalIds(goalIds: string[], db: Db = pg): Promise<GoalNotes[]> {
+    if (goalIds.length === 0) return []
+    return db.select().from(goalNotes).where(inArray(goalNotes.goalId, goalIds))
 }

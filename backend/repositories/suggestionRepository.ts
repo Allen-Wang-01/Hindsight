@@ -1,6 +1,6 @@
 // Feed cards carry user_id, so lookups filter by the owner directly.
 import { randomUUID } from 'node:crypto'
-import { and, count, eq, gte, inArray } from 'drizzle-orm'
+import { and, count, desc, eq, gte, inArray } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import {
     suggestions,
@@ -127,4 +127,13 @@ export async function updateIfStatus(
         .where(and(eq(suggestions.id, id), eq(suggestions.userId, userId), inArray(suggestions.status, fromStatuses)))
         .returning()
     return row
+}
+
+/** Cards raised since `since` (business time), in any status, newest first. */
+export async function listRaisedSince(userId: string, since: Date, db: Db = pg): Promise<Suggestion[]> {
+    return db
+        .select()
+        .from(suggestions)
+        .where(and(eq(suggestions.userId, userId), gte(suggestions.raisedAt, since)))
+        .orderBy(desc(suggestions.raisedAt))
 }

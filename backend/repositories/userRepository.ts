@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { eq, or } from 'drizzle-orm'
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import { pg } from '../db/client.js'
-import { users, type User } from '../db/schema/index.js'
+import { goals, messages, sessions, users, type User } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
 
 export class UserConflictError extends Error {
@@ -71,3 +71,39 @@ export async function setRefreshTokenHash(id: string, hash: string, db: Db = pg)
 export async function clearRefreshTokenByHash(hash: string, db: Db = pg): Promise<void> {
     await db.update(users).set({ refreshTokenHash: null }).where(eq(users.refreshTokenHash, hash))
 }
+
+/**
+ * Users due for reflection (real time): not reflected since `reflectedBefore`, active since their last
+ * reflection (a message or a goal write), and with no message after `quietSince`.
+ */
+export async function listNeedingReflection(
+    opts: { reflectedBefore: Date; quietSince: Date },
+    limit: number,
+    db: Db = pg,
+): Promise<{ id: string }[]> {
+    const lastReflected = sql`coalesce(${users.reflectedAt}, '-infinity'::timestamptz)`
+    const messagedSince = (since: unknown) => sql`exists (
+        select 1 from ${messages} join ${sessions} on ${sessions.id} = ${messages.sessionId}
+        where ${sessions.userId} = ${users.id} and ${messages.createdAt} > ${since}
+    )`
+    const goalWrittenSince = sql`exists (
+        select 1 from ${goals} where ${goals.userId} = ${users.id} and ${goals.updatedAt} > ${lastReflected}
+    )`
+    return db
+        .select({ id: users.id })
+        .from(users)
+        .where(
+            and(
+                or(isNull(users.reflectedAt), lt(users.reflectedAt, opts.reflectedBefore)),
+                or(messagedSince(lastReflected), goalWrittenSince),
+                sql`not ${messagedSince(sql`${opts.quietSince.toISOString()}::timestamptz`)}`,
+            ),
+        )
+        .orderBy(sql`${users.reflectedAt} asc nulls first`)
+        .limit(limit)
+}
+
+export async function markReflected(userId: string, at: Date, db: Db = pg): Promise<void> {
+    await db.update(users).set({ reflectedAt: at }).where(eq(users.id, userId))
+}
+

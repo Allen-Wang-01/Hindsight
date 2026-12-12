@@ -1,13 +1,16 @@
-// Memory upkeep in the server process: finds goals and conversations due for consolidation in Postgres
-// and runs them, with per-item retry backoff and a cap on work per sweep. Enabled by MEMORY_UPKEEP=on.
+// Memory upkeep in the server process: finds goals and conversations due for consolidation, and users
+// due for reflection, in Postgres and runs them, with per-item retry backoff and a cap on work per sweep.
+// Enabled by MEMORY_UPKEEP=on.
 import type { AgentLogger } from '../agent/loop.js'
 import { pg } from '../db/client.js'
 import type { Db } from '../db/types.js'
 import { now } from '../lib/clock.js'
 import * as goalRepo from '../repositories/goalRepository.js'
 import * as sessionRepo from '../repositories/sessionRepository.js'
+import * as userRepo from '../repositories/userRepository.js'
 import { createLogger } from '../utils/logger.js'
 import { consolidateGoal } from './consolidationService.js'
+import { reflect } from './reflectionService.js'
 import { summarizeSession } from './sessionSummaryService.js'
 
 export const SWEEP_INTERVAL_MS = 5 * 60_000
@@ -15,6 +18,8 @@ export const SWEEP_INTERVAL_MS = 5 * 60_000
 export const SESSION_IDLE_MS = 30 * 60_000
 /** A goal written in a conversation is consolidated this long after the last write. */
 export const GOAL_SETTLE_MS = 30_000
+/** A user is reflected for at most once in this period (real time). */
+export const REFLECTION_INTERVAL_MS = 24 * 60 * 60_000
 /** Most items run per sweep; the rest wait for the next one. */
 export const SWEEP_BATCH = 20
 /** Failed items are retried after 5, 10, then 20 minutes; the 4th failure gives up. */
@@ -37,12 +42,13 @@ export interface MemoryUpkeepDeps {
     db?: Db
     consolidate?: (userId: string, goalId: string) => Promise<unknown>
     summarize?: (userId: string, sessionId: string) => Promise<unknown>
+    reflect?: (userId: string) => Promise<unknown>
     /** Real time in ms, for backoff. */
     nowMs?: () => number
     logger?: AgentLogger
 }
 
-type Item = { kind: 'goal' | 'session'; id: string; userId: string }
+type Item = { kind: 'goal' | 'session' | 'reflection'; id: string; userId: string }
 type ItemOutcome = 'done' | 'failed' | 'gave_up' | 'skipped'
 
 export interface SweepResult {
@@ -63,6 +69,7 @@ export function createMemoryUpkeep(deps: MemoryUpkeepDeps = {}): MemoryUpkeep {
     const db = deps.db ?? pg
     const consolidate = deps.consolidate ?? ((userId, goalId) => consolidateGoal(userId, goalId, { db }))
     const summarize = deps.summarize ?? ((userId, sessionId) => summarizeSession(userId, sessionId, { db }))
+    const reflectUser = deps.reflect ?? ((userId) => reflect(userId, { db }))
     const nowMs = deps.nowMs ?? Date.now
     const log = deps.logger ?? (createLogger('memory-upkeep') as AgentLogger)
 
@@ -78,13 +85,15 @@ export function createMemoryUpkeep(deps: MemoryUpkeepDeps = {}): MemoryUpkeep {
     /** Marks an item handled so it is not picked again until it changes. */
     async function giveUp(item: Item): Promise<void> {
         if (item.kind === 'goal') await goalRepo.markConsolidated(item.id, new Date(), db)
-        else await sessionRepo.markSummarized(item.id, now(), db)
+        else if (item.kind === 'session') await sessionRepo.markSummarized(item.id, now(), db)
+        else await userRepo.markReflected(item.id, new Date(), db)
     }
 
     async function execute(item: Item, key: string): Promise<ItemOutcome> {
         try {
             if (item.kind === 'goal') await consolidate(item.userId, item.id)
-            else await summarize(item.userId, item.id)
+            else if (item.kind === 'session') await summarize(item.userId, item.id)
+            else await reflectUser(item.userId)
             failures.delete(key)
             return 'done'
         } catch (err) {
@@ -122,9 +131,17 @@ export function createMemoryUpkeep(deps: MemoryUpkeepDeps = {}): MemoryUpkeep {
         const fetch = SWEEP_BATCH * 3
         const sessions = await sessionRepo.listNeedingSummary(new Date(now().getTime() - SESSION_IDLE_MS), fetch, db)
         const goals = await goalRepo.listNeedingConsolidation(fetch, db)
+        const realNow = nowMs()
+        const users = await userRepo.listNeedingReflection(
+            { reflectedBefore: new Date(realNow - REFLECTION_INTERVAL_MS), quietSince: new Date(realNow - SESSION_IDLE_MS) },
+            fetch,
+            db,
+        )
+        // Reflection comes last, so it sees the summaries and progress cards written in this sweep.
         const items: Item[] = [
             ...goals.map((g) => ({ kind: 'goal' as const, id: g.id, userId: g.userId })),
             ...sessions.map((s) => ({ kind: 'session' as const, id: s.id, userId: s.userId })),
+            ...users.map((u) => ({ kind: 'reflection' as const, id: u.id, userId: u.id })),
         ]
 
         let attempted = 0

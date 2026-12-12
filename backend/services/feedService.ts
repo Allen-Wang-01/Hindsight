@@ -87,6 +87,22 @@ function pausedKinds(dismissals: { kind: string; resolvedAt: Date | null }[], at
     return paused
 }
 
+export interface RaiseAllowance {
+    /** New cards that may still be raised today. */
+    room: number
+    /** Kinds not to raise now. */
+    paused: Set<string>
+}
+
+/** How many cards may still be raised today, and which kinds are paused. Rule cards and reflection share it. */
+export async function raiseAllowance(userId: string, at: Date, db: Db = pg): Promise<RaiseAllowance> {
+    const [raisedToday, dismissals] = await Promise.all([
+        suggestionRepo.countRaisedSince(userId, startOfUtcDay(at), db),
+        suggestionRepo.listDismissedSince(userId, 'not_relevant', new Date(at.getTime() - KIND_PAUSE_WINDOW_DAYS * DAY_MS), db),
+    ])
+    return { room: Math.max(0, DAILY_NEW_CARDS - raisedToday), paused: pausedKinds(dismissals, at) }
+}
+
 /** Highest priority first, newest first within a priority; at most 2 per goal and 5 in all. */
 export function pickVisible<T extends Pick<Suggestion, 'source' | 'kind' | 'goalId' | 'raisedAt'>>(cards: T[]): T[] {
     const sorted = [...cards].sort(
@@ -115,11 +131,10 @@ export async function listFeed(userId: string, deps: FeedDeps = {}): Promise<Fee
     const db = deps.db ?? pg
     const at = now()
 
-    const [goals, openCards, raisedToday, dismissals] = await Promise.all([
+    const [goals, openCards, allowance] = await Promise.all([
         goalRepo.listByUser(userId, { lifecycle: 'active' }, db),
         suggestionRepo.listOpenByUser(userId, db),
-        suggestionRepo.countRaisedSince(userId, startOfUtcDay(at), db),
-        suggestionRepo.listDismissedSince(userId, 'not_relevant', new Date(at.getTime() - KIND_PAUSE_WINDOW_DAYS * DAY_MS), db),
+        raiseAllowance(userId, at, db),
     ])
     const ids = goals.map((g) => g.id)
     const [milestones, openTodos, openBlockers, lastProgress] = await Promise.all([
@@ -167,12 +182,10 @@ export async function listFeed(userId: string, deps: FeedDeps = {}): Promise<Fee
     const openKeys = new Set(openCards.map((c) => c.dedupeKey))
     const unseen = ruleCards.filter((c) => !openKeys.has(c.dedupeKey))
     const existing = await suggestionRepo.findExistingKeys(userId, unseen.map((c) => c.dedupeKey), db)
-    const paused = pausedKinds(dismissals, at)
-    const room = Math.max(0, DAILY_NEW_CARDS - raisedToday)
     const toRaise: RuleCard[] = unseen
-        .filter((c) => !existing.has(c.dedupeKey) && !paused.has(c.kind))
+        .filter((c) => !existing.has(c.dedupeKey) && !allowance.paused.has(c.kind))
         .sort((a, b) => (KIND_PRIORITY[a.kind] ?? 3) - (KIND_PRIORITY[b.kind] ?? 3))
-        .slice(0, room)
+        .slice(0, allowance.room)
 
     let inserted: Suggestion[] = []
     if (toRaise.length > 0) {

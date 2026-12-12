@@ -206,3 +206,26 @@ export async function releaseRun(sessionId: string, runId: string, db: Db = pg):
         .set({ activeRunId: null, activeRunStartedAt: null })
         .where(and(eq(sessions.id, sessionId), eq(sessions.activeRunId, runId)))
 }
+
+/** The user's conversations with a non-empty summary whose last message is at or after `since`; newest first. */
+export async function listSummarizedSinceByUser(
+    userId: string,
+    since: Date,
+    limit: number,
+    db: Db = pg,
+): Promise<Pick<Session, 'id' | 'title' | 'summary' | 'lastMessageAt'>[]> {
+    return db
+        .select({ id: sessions.id, title: sessions.title, summary: sessions.summary, lastMessageAt: sessions.lastMessageAt })
+        .from(sessions)
+        .where(
+            and(
+                eq(sessions.userId, userId),
+                gte(sessions.lastMessageAt, since),
+                isNotNull(sessions.summary),
+                sql`${sessions.summary} <> ''`,
+            ),
+        )
+        .orderBy(desc(sessions.lastMessageAt))
+        .limit(limit)
+}
+

@@ -137,3 +137,12 @@ export async function listGoalIdsBySessionByUser(userId: string, sessionId: stri
     return rows.map((r) => r.goalId)
 }
 
+/** The user's progress events since `since` (business time), newest first. */
+export async function listByUserSince(userId: string, since: Date, limit: number, db: Db = pg): Promise<ProgressEvent[]> {
+    return db
+        .select()
+        .from(progressEvents)
+        .where(and(eq(progressEvents.userId, userId), gte(progressEvents.occurredAt, since)))
+        .orderBy(desc(progressEvents.occurredAt))
+        .limit(limit)
+}
