@@ -105,6 +105,8 @@ export interface SendMessageRequest {
     sessionId?: string
     text: string
     preloadGoalIds?: string[]
+    /** The feed card a new conversation is opened from. */
+    suggestionId?: string
     faults?: string[]
 }
 
@@ -190,6 +192,7 @@ export interface ProgressEvent {
     occurredAt: string
     sourceSessionId: string | null
     sourceRunId: string | null
+    sourceSuggestionId: string | null
 }
 
 export interface MemoryChange {
@@ -204,6 +207,7 @@ export interface MemoryChange {
     occurredAt: string
     sourceSessionId: string | null
     sourceRunId: string | null
+    sourceSuggestionId: string | null
 }
 
 export type StatusReason =
@@ -372,12 +376,18 @@ export interface FeedCard {
     body: string
     facts: Record<string, unknown>
     chatOpener: string | null
+    /** One readable line per "Do it" action; null when the card has none. */
+    actions: string[] | null
     raisedAt: string
 }
 
 export interface FeedResponse {
     cards: FeedCard[]
 }
+
+export type ExecuteResult =
+    | { outcome: 'executed'; id: string; goalId: string; version: number }
+    | { outcome: 'stale'; id: string; goalId: string; reason: string }
 
 export interface DismissResult {
     id: string

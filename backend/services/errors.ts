@@ -35,6 +35,7 @@ export type DomainErrorCode =
     | 'empty_edit'
     | 'progress_not_continuable'
     | 'suggestion_not_active'
+    | 'suggestion_no_actions'
 
 /** Another run is already answering in this session. */
 export class SessionBusyError extends Error {

@@ -6,11 +6,15 @@ import styles from './Feed.module.scss'
 
 interface FeedCardProps {
     card: FeedCardData
+    onChat: (cardId: string) => void
+    onExecute: (cardId: string) => void
     onDismiss: (cardId: string, reason: DismissReason, note: string) => void
+    /** "Do it" is running for this card. */
+    executing?: boolean
 }
 
-/** One feed card: what the agent can do, why now, and its actions. */
-const FeedCard = ({ card, onDismiss }: FeedCardProps) => {
+/** One feed card: what the agent can do, why now, what "Do it" would change, and the actions. */
+const FeedCard = ({ card, onChat, onExecute, onDismiss, executing = false }: FeedCardProps) => {
     const [menuOpen, setMenuOpen] = useState(false)
     const closeMenu = useCallback(() => setMenuOpen(false), [])
 
@@ -23,6 +27,13 @@ const FeedCard = ({ card, onDismiss }: FeedCardProps) => {
             )}
             <h3 className={styles.title}>{card.title}</h3>
             <p className={styles.body}>{card.body}</p>
+            {card.actions && (
+                <ul className={styles.actionList} aria-label="What Do it will change">
+                    {card.actions.map((line) => (
+                        <li key={line}>{line}</li>
+                    ))}
+                </ul>
+            )}
             <div className={styles.actions}>
                 <div className={styles.dismissWrap}>
                     <button
@@ -30,6 +41,7 @@ const FeedCard = ({ card, onDismiss }: FeedCardProps) => {
                         className={styles.secondaryButton}
                         aria-haspopup="menu"
                         aria-expanded={menuOpen}
+                        disabled={executing}
                         onClick={() => setMenuOpen((open) => !open)}
                     >
                         Dismiss
@@ -44,6 +56,24 @@ const FeedCard = ({ card, onDismiss }: FeedCardProps) => {
                         />
                     )}
                 </div>
+                <button
+                    type="button"
+                    className={card.actions ? styles.secondaryButton : styles.primaryButton}
+                    disabled={executing}
+                    onClick={() => onChat(card.id)}
+                >
+                    Chat
+                </button>
+                {card.actions && (
+                    <button
+                        type="button"
+                        className={styles.primaryButton}
+                        disabled={executing}
+                        onClick={() => onExecute(card.id)}
+                    >
+                        {executing ? 'Doing it…' : 'Do it'}
+                    </button>
+                )}
             </div>
         </article>
     )

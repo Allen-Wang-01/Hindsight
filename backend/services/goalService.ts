@@ -357,19 +357,26 @@ export async function addTodo(
     input: { title: string; dueDate?: string | null; milestoneId?: string | null },
     opts: MutationOptions = {},
 ): Promise<Todo> {
+    const { result } = await mutateGoal(userId, goalId, opts, (ctx) => applyAddTodo(ctx, input))
+    return result
+}
+
+/** Adds a todo at the end of the list. Runs inside a mutateGoal callback. */
+export async function applyAddTodo(
+    ctx: MutationContext,
+    input: { title: string; dueDate?: string | null; milestoneId?: string | null },
+): Promise<MutationOutcome<Todo>> {
+    const { tx, goal } = ctx
     const title = requireTitle(input.title)
     const dueDate = requireDate(input.dueDate ?? null)
     const milestoneId = input.milestoneId ?? null
-    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal }) => {
-        await requireMilestoneOfGoal(goal.id, milestoneId, tx)
-        const position = await todoRepo.nextPosition(goal.id, tx)
-        const todo = await todoRepo.insert({ goalId: goal.id, title, dueDate, milestoneId, position }, tx)
-        return {
-            result: todo,
-            changes: [{ entity: 'todo', entityId: todo.id, kind: 'create', newValue: { title, dueDate, milestoneId } }],
-        }
-    })
-    return result
+    await requireMilestoneOfGoal(goal.id, milestoneId, tx)
+    const position = await todoRepo.nextPosition(goal.id, tx)
+    const todo = await todoRepo.insert({ goalId: goal.id, title, dueDate, milestoneId, position }, tx)
+    return {
+        result: todo,
+        changes: [{ entity: 'todo', entityId: todo.id, kind: 'create', newValue: { title, dueDate, milestoneId } }],
+    }
 }
 
 export async function updateTodo(
@@ -383,16 +390,24 @@ export async function updateTodo(
     if (input.title !== undefined) patch.title = requireTitle(input.title)
     if (input.dueDate !== undefined) patch.dueDate = requireDate(input.dueDate)
     if (input.milestoneId !== undefined) patch.milestoneId = input.milestoneId
-    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal }) => {
-        const todo = await todoRepo.findById(goal.id, todoId, tx)
-        if (!todo) throw new NotFoundError('todo', todoId)
-        await requireMilestoneOfGoal(goal.id, patch.milestoneId, tx)
-        const changes = diffFields('todo', todo.id, todo, patch)
-        if (changes.length === 0) return { result: todo, changes }
-        const updated = await todoRepo.update(goal.id, todo.id, changedPatch(patch, changes), tx)
-        return { result: updated!, changes }
-    })
+    const { result } = await mutateGoal(userId, goalId, opts, (ctx) => applyTodoPatch(ctx, todoId, patch))
     return result
+}
+
+/** Writes the fields of a normalized todo patch that differ. Runs inside a mutateGoal callback. */
+export async function applyTodoPatch(
+    ctx: MutationContext,
+    todoId: string,
+    patch: Partial<Todo>,
+): Promise<MutationOutcome<Todo>> {
+    const { tx, goal } = ctx
+    const todo = await todoRepo.findById(goal.id, todoId, tx)
+    if (!todo) throw new NotFoundError('todo', todoId)
+    await requireMilestoneOfGoal(goal.id, patch.milestoneId, tx)
+    const changes = diffFields('todo', todo.id, todo, patch)
+    if (changes.length === 0) return { result: todo, changes }
+    const updated = await todoRepo.update(goal.id, todo.id, changedPatch(patch, changes), tx)
+    return { result: updated!, changes }
 }
 
 /** Drops an open todo. No-op if already dropped. */

@@ -48,6 +48,38 @@
     margin-top: 12px;
 }
 
+.actionList {
+    margin: 10px 0 0;
+    padding: 8px 12px 8px 28px;
+    border-radius: t.$radius-sm;
+    background: t.$color-surface-sunk;
+    font-size: 13px;
+    line-height: 1.5;
+    color: t.$color-ink-soft;
+}
+
+.primaryButton {
+    padding: 6px 14px;
+    border: 1px solid t.$color-accent;
+    border-radius: t.$radius-sm;
+    background: t.$color-accent;
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 150ms t.$ease-soft;
+
+    &:hover:not(:disabled) {
+        background: t.$color-accent-deep;
+        border-color: t.$color-accent-deep;
+    }
+
+    &:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+}
+
 .dismissWrap {
     position: relative;
 }
@@ -62,8 +94,22 @@
     font-size: 13px;
     cursor: pointer;
 
-    &:hover {
+    &:hover:not(:disabled) {
         background: t.$color-surface-sunk;
+    }
+
+    &:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+}
+
+.staleToast {
+    font-size: 14px;
+    line-height: 1.4;
+
+    a {
+        color: t.$color-accent-deep;
     }
 }
 

@@ -28,18 +28,24 @@ export interface SuggestionBasis {
     milestoneIds?: string[]
 }
 
-/** One operation a card runs on "Do it". `before` is checked when it runs. */
+/** One operation a card runs on "Do it". Titles are kept for display; `before` is checked when it runs. */
 export type SuggestionAction =
-    | { op: 'add_todo'; goalId: string; title: string; dueDate?: string | null; milestoneId?: string | null }
-    | { op: 'set_todo_due'; goalId: string; todoId: string; dueDate: string | null; before: { dueDate: string | null } }
+    | { op: 'add_todo'; title: string; dueDate?: string | null; milestoneId?: string | null; milestoneTitle?: string | null }
     | {
-          op: 'set_milestone_due'
-          goalId: string
-          milestoneId: string
+          op: 'set_todo_due'
+          todoId: string
+          todoTitle: string
           dueDate: string | null
           before: { dueDate: string | null }
       }
-    | { op: 'record_progress'; goalId: string; summary: string }
+    | {
+          op: 'set_milestone_due'
+          milestoneId: string
+          milestoneTitle: string
+          dueDate: string | null
+          before: { dueDate: string | null }
+      }
+    | { op: 'record_progress'; summary: string }
 
 /** A feed card: made by a rule, by progress extraction after a conversation, or by reflection. */
 export const suggestions = pgTable(

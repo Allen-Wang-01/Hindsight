@@ -12,8 +12,8 @@ const PROGRESS_KIND_LABELS: Record<ProgressEvent['kind'], string> = {
     milestone_done: 'Milestone done',
 }
 
-function Source({ sessionId }: { sessionId: string | null }) {
-    if (!sessionId) return <span className={styles.source}>from panel</span>
+function Source({ sessionId, suggestionId }: { sessionId: string | null; suggestionId: string | null }) {
+    if (!sessionId) return <span className={styles.source}>{suggestionId ? 'from a feed card' : 'from panel'}</span>
     return (
         <Link to={`/c/${sessionId}`} className={`${styles.source} ${styles.sourceLink}`}>
             in conversation
@@ -24,6 +24,7 @@ function Source({ sessionId }: { sessionId: string | null }) {
 function ActivityRow({ item, names }: { item: ActivityItem; names: Map<string, string> }) {
     const isProgress = item.type === 'progress'
     const sessionId = isProgress ? item.event.sourceSessionId : item.change.sourceSessionId
+    const suggestionId = isProgress ? item.event.sourceSuggestionId : item.change.sourceSuggestionId
     return (
         <li className={`${styles.activity} ${isProgress ? styles.activityProgress : ''}`}>
             <span className={styles.activityDot} aria-hidden="true" />
@@ -36,7 +37,7 @@ function ActivityRow({ item, names }: { item: ActivityItem; names: Map<string, s
                     <p className={styles.activityText}>{memoryChangeText(item.change, names)}</p>
                 )}
                 <span className={styles.activityMeta}>
-                    {formatDateTime(item.occurredAt)} · <Source sessionId={sessionId} />
+                    {formatDateTime(item.occurredAt)} · <Source sessionId={sessionId} suggestionId={suggestionId} />
                 </span>
             </div>
         </li>

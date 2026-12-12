@@ -252,9 +252,24 @@ describe('buildGoalChatSpec', () => {
             'new',
         ])
         expect(spec.preamble.at(-1)).toEqual({ role: 'user', content: 'new' })
-        expect(spec).toMatchObject({ callSite: GOAL_CHAT_CALL_SITE, promptVersion: 'goal-v6', name: 'goal_chat' })
+        expect(spec).toMatchObject({ callSite: GOAL_CHAT_CALL_SITE, promptVersion: 'goal-v7', name: 'goal_chat' })
         expect(spec.budget).toEqual({ maxTurns: 8, maxToolCalls: 12, maxInputTokens: 300_000, maxCostUsd: 0.2 })
         expect(spec.traceInput.input).toEqual({ sessionId: 's1', message: 'new' })
         expect(Object.keys(spec.handlers)).toHaveLength(24)
+    })
+
+    it('puts the feed card between proposals and the working set when there is one', () => {
+        const spec = buildGoalChatSpec({
+            skillsText: 'SKILLS',
+            userMemoryText: 'ABOUT',
+            history: [],
+            activeGoalsText: 'ACTIVE',
+            proposalsText: 'PROPOSALS',
+            feedOriginText: 'CARD',
+            workingSetText: 'WORKING',
+            userMessage: 'new',
+            sessionId: 's1',
+        })
+        expect(spec.preamble.map(contentOf).slice(-4)).toEqual(['PROPOSALS', 'CARD', 'WORKING', 'new'])
     })
 })

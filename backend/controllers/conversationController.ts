@@ -91,11 +91,12 @@ interface MessageBody {
     sessionId: string | null
     text: string
     preloadGoalIds: string[]
+    suggestionId: string | null
 }
 
 /** Returns the parsed body, or an error message. */
 function parseMessageBody(body: Record<string, unknown>): MessageBody | string {
-    const { sessionId, text, preloadGoalIds } = body
+    const { sessionId, text, preloadGoalIds, suggestionId } = body
     if (typeof text !== 'string') return 'text must be a string'
     if (text.length > MAX_MESSAGE_LENGTH) return `text must be at most ${MAX_MESSAGE_LENGTH} characters`
     if (sessionId !== undefined && sessionId !== null && (typeof sessionId !== 'string' || sessionId.length === 0)) {
@@ -107,10 +108,14 @@ function parseMessageBody(body: Record<string, unknown>): MessageBody | string {
         }
         if (preloadGoalIds.length > MAX_PRELOAD_GOALS) return `at most ${MAX_PRELOAD_GOALS} preloadGoalIds`
     }
+    if (suggestionId !== undefined && suggestionId !== null && (typeof suggestionId !== 'string' || suggestionId.length === 0)) {
+        return 'suggestionId must be a non-empty string'
+    }
     return {
         sessionId: typeof sessionId === 'string' ? sessionId : null,
         text,
         preloadGoalIds: [...new Set((preloadGoalIds as string[] | undefined) ?? [])],
+        suggestionId: typeof suggestionId === 'string' ? suggestionId : null,
     }
 }
 
@@ -307,7 +312,7 @@ export function createConversationController(deps: ConversationControllerDeps = 
 
         /**
          * POST /api/conversations/messages
-         * Body: { sessionId?, text, preloadGoalIds?, faults? } → 202 { sessionId, runId, streamUrl }
+         * Body: { sessionId?, text, preloadGoalIds?, suggestionId?, faults? } → 202 { sessionId, runId, streamUrl }
          */
         async sendMessage(req, res) {
             const userId = userIdOf(req)
@@ -339,9 +344,14 @@ export function createConversationController(deps: ConversationControllerDeps = 
             try {
                 prepared = await prepareMessage(userId, parsed.sessionId, parsed.text, {
                     preloadGoalIds: parsed.preloadGoalIds,
+                    ...(parsed.suggestionId ? { suggestionId: parsed.suggestionId } : {}),
                     ...(deps.db ? { db: deps.db } : {}),
                 })
             } catch (err) {
+                if (err instanceof DomainValidationError && err.code === 'suggestion_not_active') {
+                    res.status(409).json({ error: err.message, code: err.code })
+                    return
+                }
                 if (err instanceof DomainValidationError) {
                     res.status(400).json({ error: err.message, code: err.code })
                     return

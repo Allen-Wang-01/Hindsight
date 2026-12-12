@@ -7,8 +7,16 @@ import { memoryChangeText } from '../../utils/memoryChangeText'
 import ProposalCard from '../Chat/ProposalCard'
 import styles from './Goals.module.scss'
 
-function Source({ sessionId, titles }: { sessionId: string | null; titles: Record<string, string | null> }) {
-    if (!sessionId) return <span className={styles.source}>from panel</span>
+function Source({
+    sessionId,
+    titles,
+    suggestionId = null,
+}: {
+    sessionId: string | null
+    titles: Record<string, string | null>
+    suggestionId?: string | null
+}) {
+    if (!sessionId) return <span className={styles.source}>{suggestionId ? 'from a feed card' : 'from panel'}</span>
     if (!(sessionId in titles)) return <span className={styles.source}>from a deleted conversation</span>
     return (
         <Link to={`/c/${sessionId}`} className={`${styles.source} ${styles.sourceLink}`}>
@@ -35,7 +43,7 @@ function ChangeRow({
                     {memoryChangeText(change, names)}
                 </p>
                 <span className={styles.activityMeta}>
-                    {formatDateTime(change.occurredAt)} · <Source sessionId={change.sourceSessionId} titles={titles} />
+                    {formatDateTime(change.occurredAt)} · <Source sessionId={change.sourceSessionId} suggestionId={change.sourceSuggestionId} titles={titles} />
                 </span>
             </div>
         </li>

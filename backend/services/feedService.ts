@@ -17,6 +17,7 @@ import * as todoRepo from '../repositories/todoRepository.js'
 import { groupByGoal } from './dossierService.js'
 import { DomainValidationError, NotFoundError } from './errors.js'
 import { writeCardCopy, type FeedCopyDeps } from './feedCopy.js'
+import { describeAction, executeActions, type ExecuteOutcome } from './suggestionActions.js'
 
 export const FEED_MAX_CARDS = 5
 export const FEED_MAX_CARDS_PER_GOAL = 2
@@ -58,6 +59,8 @@ export interface FeedCardView {
     body: string
     facts: Record<string, unknown>
     chatOpener: string | null
+    /** One readable line per "Do it" action; null when the card has none. */
+    actions: string[] | null
     raisedAt: string
 }
 
@@ -209,6 +212,7 @@ export async function listFeed(userId: string, deps: FeedDeps = {}): Promise<Fee
         body: card.body,
         facts: card.facts,
         chatOpener: card.chatOpener,
+        actions: card.actions && card.actions.length > 0 ? card.actions.map(describeAction) : null,
         raisedAt: card.raisedAt.toISOString(),
     }))
 }
@@ -266,3 +270,54 @@ export async function dismiss(
     if (!card) throw new NotFoundError('suggestion', suggestionId)
     throw new DomainValidationError('suggestion_not_active', `The card is ${card.status}`)
 }
+
+/** An active card of the user, or NotFoundError / suggestion_not_active. */
+export async function getActiveCard(userId: string, suggestionId: string, db: Db = pg): Promise<Suggestion> {
+    const card = await suggestionRepo.findById(userId, suggestionId, db)
+    if (!card) throw new NotFoundError('suggestion', suggestionId)
+    if (card.status !== 'active') throw new DomainValidationError('suggestion_not_active', `The card is ${card.status}`)
+    return card
+}
+
+/** Opening a chat from a card counts as taking it up: the card leaves the feed. */
+export async function markChatted(userId: string, suggestionId: string, db: Db = pg): Promise<void> {
+    await suggestionRepo.updateIfStatus(userId, suggestionId, ['active'], { status: 'chatted', resolvedAt: now() }, db)
+}
+
+/** Puts a card back in the feed when the chat opened from it never ran. */
+export async function reopenChatted(userId: string, suggestionId: string, db: Db = pg): Promise<void> {
+    await suggestionRepo.updateIfStatus(userId, suggestionId, ['chatted'], { status: 'active', resolvedAt: null }, db)
+}
+
+export type ExecuteResult = ExecuteOutcome & { id: string; goalId: string }
+
+/**
+ * Runs the card's actions. The card is claimed first, so a second click cannot run them again; it ends
+ * executed, or stale when the goal changed since the card was made.
+ */
+export async function execute(userId: string, suggestionId: string, deps: { db?: Db } = {}): Promise<ExecuteResult> {
+    const db = deps.db ?? pg
+    const card = await getActiveCard(userId, suggestionId, db)
+    if (!card.goalId || !card.actions || card.actions.length === 0) {
+        throw new DomainValidationError('suggestion_no_actions', 'The card has nothing to run')
+    }
+    const at = now()
+    const claimed = await suggestionRepo.updateIfStatus(userId, card.id, ['active'], { status: 'executed', resolvedAt: at }, db)
+    if (!claimed) throw new DomainValidationError('suggestion_not_active', 'The card was already handled')
+
+    const source = card.sourceSessionId
+        ? { suggestionId: card.id, sessionId: card.sourceSessionId }
+        : { suggestionId: card.id }
+    let outcome: ExecuteOutcome
+    try {
+        outcome = await executeActions(userId, card.goalId, card.actions, source, db)
+    } catch (err) {
+        await suggestionRepo.updateMany(userId, [card.id], { status: 'active', resolvedAt: null }, db)
+        throw err
+    }
+    if (outcome.outcome === 'stale') {
+        await suggestionRepo.updateMany(userId, [card.id], { status: 'stale' }, db)
+    }
+    return { ...outcome, id: card.id, goalId: card.goalId }
+}
+

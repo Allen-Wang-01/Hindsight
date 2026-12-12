@@ -12,6 +12,7 @@ export function createFeedRouter(deps: FeedControllerDeps = {}): Router {
     router.use(apiRateLimiter)
     router.get('/', c.list)
     router.post('/:suggestionId/dismiss', c.dismiss)
+    router.post('/:suggestionId/execute', c.execute)
 
     return router
 }

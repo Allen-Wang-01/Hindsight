@@ -35,6 +35,8 @@ export interface GoalChatContext {
     activeGoalsText: string
     /** Pending proposals and this conversation's resolved ones (see context/proposals.ts). */
     proposalsText: string
+    /** The feed card the conversation was opened from; empty when none (see context/feedOrigin.ts). */
+    feedOriginText?: string
     workingSetText: string
     userMessage: string
     sessionId: string
@@ -48,7 +50,7 @@ function textOf(item: InputItem): string {
 
 /**
  * Preamble order keeps the stable part first for prompt caching:
- * prompt, skills, user memory, history, active goals, proposals, working set, message.
+ * prompt, skills, user memory, history, active goals, proposals, feed card, working set, message.
  */
 export function buildGoalChatSpec(ctx: GoalChatContext): AgentSpec {
     const preamble: InputItem[] = [
@@ -58,6 +60,7 @@ export function buildGoalChatSpec(ctx: GoalChatContext): AgentSpec {
         ...ctx.history,
         { role: 'developer', content: ctx.activeGoalsText },
         { role: 'developer', content: ctx.proposalsText },
+        ...(ctx.feedOriginText ? [{ role: 'developer' as const, content: ctx.feedOriginText }] : []),
         { role: 'developer', content: ctx.workingSetText },
         { role: 'user', content: ctx.userMessage },
     ]

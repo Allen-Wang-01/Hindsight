@@ -16,6 +16,8 @@ vi.mock('../../middleware/rateLimiters.js', () => {
 
 const { createFeedRouter } = await import('../../routes/feed.js')
 const goals = await import('../../services/goalService.js')
+const suggestionRepo = await import('../../repositories/suggestionRepository.js')
+const sessionRepo = await import('../../repositories/sessionRepository.js')
 
 const START = new Date('2026-12-01T10:00:00Z')
 
@@ -92,3 +94,44 @@ describe('/api/feed', () => {
         expect(list.body.cards).toEqual([])
     })
 })
+
+describe('POST /api/feed/:id/execute', () => {
+    it('runs the actions, then 409 once handled or while the source conversation is running', async () => {
+        const goal = await goals.createGoal(user.id, { type: 'learning', title: 'JLPT N3' }, { db: t.db })
+        const session = await sessionRepo.insert({ userId: user.id }, t.db)
+        const card = (sessionId: string | null, key: string) =>
+            suggestionRepo
+                .insertMany(
+                    [
+                        {
+                            userId: user.id,
+                            goalId: goal.id,
+                            source: 'extraction',
+                            kind: 'progress',
+                            dedupeKey: key,
+                            title: 'Record practice',
+                            body: 'You practised te-form.',
+                            actions: [{ op: 'record_progress', summary: 'Practised te-form' }],
+                            sourceSessionId: sessionId,
+                            raisedAt: clock,
+                        },
+                    ],
+                    t.db,
+                )
+                .then((rows) => rows[0]!)
+        const post = (id: string) => request(app).post(`/api/feed/${id}/execute`).set('Authorization', auth(user))
+
+        const first = await card(null, 'a')
+        const ok = await post(first.id)
+        expect(ok.status).toBe(200)
+        expect(ok.body).toMatchObject({ outcome: 'executed', id: first.id, goalId: goal.id })
+        expect((await post(first.id)).status).toBe(409)
+
+        const busy = await card(session.id, 'b')
+        await sessionRepo.tryAcquireRun(session.id, 'run-1', t.db)
+        const res = await post(busy.id)
+        expect(res.status).toBe(409)
+        expect(res.body.code).toBe('session_busy')
+    })
+})
+

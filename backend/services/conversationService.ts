@@ -4,6 +4,7 @@ import { pg } from '../db/client.js'
 import type { LoadedGoal, MessageTurn, Session, WorkingSetEntry } from '../db/schema/index.js'
 import type { Db } from '../db/types.js'
 import { loadActiveGoals } from '../agent/context/activeGoals.js'
+import { loadFeedOrigin } from '../agent/context/feedOrigin.js'
 import { loadProposals } from '../agent/context/proposals.js'
 import { renderHistory } from '../agent/context/history.js'
 import { knownLoadedSkills, renderSkills } from '../agent/context/skills.js'
@@ -33,12 +34,15 @@ import * as messageRepo from '../repositories/messageRepository.js'
 import * as sessionGoalRepo from '../repositories/sessionGoalRepository.js'
 import * as sessionRepo from '../repositories/sessionRepository.js'
 import { getDossier } from './dossierService.js'
+import { getActiveCard, markChatted, reopenChatted } from './feedService.js'
 import { TITLE_MAX_CHARS } from './sessionTitleService.js'
 import { ConversationRunError, DomainValidationError, NotFoundError, SessionBusyError } from './errors.js'
 
 export interface SendMessageOptions {
     /** Goals to load into the working set of a new session. Ignored when continuing one. */
     preloadGoalIds?: string[]
+    /** The feed card a new session is opened from; its goal is preloaded. Ignored when continuing one. */
+    suggestionId?: string
     hooks?: AgentHooks
     signal?: AbortSignal
     faults?: FaultPlan | null
@@ -58,6 +62,8 @@ export interface SendMessageOptions {
 export interface GoalChatManifest {
     preloaded: {
         preloadedGoals: string[]
+        /** The feed card the conversation was opened from. */
+        feedCard: string | null
         activeGoals: { ids: string[]; total: number }
         proposals: { pending: string[]; resolved: string[] }
         workingSet: { goalId: string; version: number }[]
@@ -74,6 +80,7 @@ export interface GoalChatManifest {
             history: number
             activeGoals: number
             proposals: number
+            feedCard: number
             workingSet: number
             message: number
         }
@@ -94,6 +101,8 @@ export interface PreparedMessage {
     runId: string
     message: string
     preloadGoalIds: string[]
+    /** The feed card this message opened the session from. */
+    suggestionId: string | null
     /** True when this message created the session. */
     isNewSession: boolean
 }
@@ -122,19 +131,27 @@ export async function prepareMessage(
     userId: string,
     sessionId: string | null,
     text: string,
-    opts: Pick<SendMessageOptions, 'preloadGoalIds' | 'db'> = {},
+    opts: Pick<SendMessageOptions, 'preloadGoalIds' | 'suggestionId' | 'db'> = {},
 ): Promise<PreparedMessage> {
     const db = opts.db ?? pg
     const message = text.trim()
     if (message.length === 0) throw new DomainValidationError('empty_message', 'Message must not be empty')
 
     const runId = randomUUID()
-    const preloadGoalIds = sessionId === null ? (opts.preloadGoalIds ?? []) : []
+    let preloadGoalIds = sessionId === null ? (opts.preloadGoalIds ?? []) : []
+    let suggestionId: string | null = null
+    if (sessionId === null && opts.suggestionId) {
+        // Checked before the session exists, so a bad card leaves nothing behind.
+        const card = await getActiveCard(userId, opts.suggestionId, db)
+        suggestionId = card.id
+        if (card.goalId && !preloadGoalIds.includes(card.goalId)) preloadGoalIds = [...preloadGoalIds, card.goalId]
+    }
     const session =
         sessionId === null
-            ? await startSession(userId, runId, preloadGoalIds, db)
+            ? await startSession(userId, runId, preloadGoalIds, suggestionId, db)
             : await lockSession(userId, sessionId, runId, db)
-    return { userId, session, runId, message, preloadGoalIds, isNewSession: sessionId === null }
+    if (suggestionId) await markChatted(userId, suggestionId, db)
+    return { userId, session, runId, message, preloadGoalIds, suggestionId, isNewSession: sessionId === null }
 }
 
 /** Runs a prepared message and releases the session lock when done. */
@@ -155,6 +172,7 @@ export async function runPreparedMessage(
 export async function discardPreparedMessage(prepared: PreparedMessage, db: Db = pg): Promise<void> {
     await sessionRepo.releaseRun(prepared.session.id, prepared.runId, db)
     if (prepared.isNewSession) await sessionRepo.deleteEmpty(prepared.session.id, db)
+    if (prepared.suggestionId) await reopenChatted(prepared.userId, prepared.suggestionId, db)
 }
 
 /** Renames a conversation. The title is trimmed, non-empty and at most TITLE_MAX_CHARS characters. */
@@ -176,7 +194,13 @@ export async function deleteSession(userId: string, sessionId: string, db: Db = 
     if (outcome === 'busy') throw new SessionBusyError(sessionId)
 }
 
-async function startSession(userId: string, runId: string, preloadGoalIds: string[], db: Db): Promise<Session> {
+async function startSession(
+    userId: string,
+    runId: string,
+    preloadGoalIds: string[],
+    originSuggestionId: string | null,
+    db: Db,
+): Promise<Session> {
     // Checked before the session exists, so a bad id leaves nothing behind.
     let workingSet: WorkingSetEntry[] = []
     for (const goalId of preloadGoalIds) {
@@ -187,7 +211,7 @@ async function startSession(userId: string, runId: string, preloadGoalIds: strin
             rendered: renderDossier(dossier),
         }).entries
     }
-    const session = await sessionRepo.insert({ userId, workingSet }, db)
+    const session = await sessionRepo.insert({ userId, workingSet, originSuggestionId }, db)
     const at = now()
     await Promise.all([
         sessionRepo.tryAcquireRun(session.id, runId, db),
@@ -214,12 +238,13 @@ async function runInSession(
 ): Promise<SendMessageResult> {
     const model = opts.model ?? DEFAULT_MODEL
 
-    const [priorMessages, refreshed, activeGoals, proposals, userMemory] = await Promise.all([
+    const [priorMessages, refreshed, activeGoals, proposals, userMemory, feedOrigin] = await Promise.all([
         messageRepo.listBySession(session.id, db),
         refreshWorkingSet(userId, session.workingSet, db),
         loadActiveGoals(userId, db),
         loadProposals(userId, session.id, db),
         loadUserMemory(userId, db),
+        loadFeedOrigin(userId, session.originSuggestionId, db),
     ])
     const history = renderHistory(priorMessages)
     const workingSetText = renderWorkingSet(refreshed.entries)
@@ -232,6 +257,7 @@ async function runInSession(
         history: history.items,
         activeGoalsText: activeGoals.text,
         proposalsText: proposals.text,
+        feedOriginText: feedOrigin.text,
         workingSetText,
         userMessage: message,
         sessionId: session.id,
@@ -242,6 +268,7 @@ async function runInSession(
     const manifest: GoalChatManifest = {
         preloaded: {
             preloadedGoals: preloadGoalIds,
+            feedCard: feedOrigin.cardId,
             activeGoals: { ids: activeGoals.goals.map((g) => g.goalId), total: activeGoals.totalActive },
             proposals: { pending: proposals.pending.map((p) => p.id), resolved: proposals.resolved.map((p) => p.id) },
             userMemories: { ids: userMemory.memories.map((m) => m.id) },
@@ -261,6 +288,7 @@ async function runInSession(
                 history: history.estimatedTokens,
                 activeGoals: estimate([{ role: 'developer', content: activeGoals.text }]),
                 proposals: estimate([{ role: 'developer', content: proposals.text }]),
+                feedCard: feedOrigin.text ? estimate([{ role: 'developer', content: feedOrigin.text }]) : 0,
                 workingSet: estimate([{ role: 'developer', content: workingSetText }]),
                 message: estimate([{ role: 'user', content: message }]),
             },

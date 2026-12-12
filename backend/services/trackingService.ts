@@ -12,7 +12,15 @@ import * as progressRepo from '../repositories/progressEventRepository.js'
 import * as todoRepo from '../repositories/todoRepository.js'
 import { listGoalCards } from './dossierService.js'
 import { DomainValidationError, NotFoundError } from './errors.js'
-import { mutateGoal, sourceColumns, type ChangeDraft, type MutationOptions } from './goalMutation.js'
+import {
+    mutateGoal,
+    sourceColumns,
+    type ChangeDraft,
+    type MutationContext,
+    type MutationOptions,
+    type MutationOutcome,
+    type Source,
+} from './goalMutation.js'
 import { optionalText, requireTitle } from './validate.js'
 
 export const DEFAULT_ACTIVITY_LIMIT = 20
@@ -27,27 +35,36 @@ export async function recordProgress(
     input: { summary: string; details?: Record<string, unknown>; occurredAt?: Date },
     opts: MutationOptions = {},
 ): Promise<ProgressEvent> {
-    const summary = requireTitle(input.summary, 'summary')
-    const { result } = await mutateGoal(userId, goalId, opts, async ({ tx, goal, at }) => {
-        const occurredAt = input.occurredAt ?? at
-        if (occurredAt > at) {
-            throw new DomainValidationError('invalid_date', 'Progress cannot be in the future')
-        }
-        const event = await progressRepo.insert(
-            {
-                goalId: goal.id,
-                userId,
-                kind: 'progress',
-                summary,
-                details: input.details ?? {},
-                occurredAt,
-                ...sourceColumns(opts.source),
-            },
-            tx,
-        )
-        return { result: event, changes: [], touched: true }
-    })
+    const { result } = await mutateGoal(userId, goalId, opts, (ctx) => applyRecordProgress(ctx, input, opts.source))
     return result
+}
+
+/** Writes a progress event. Runs inside a mutateGoal callback. */
+export async function applyRecordProgress(
+    ctx: MutationContext,
+    input: { summary: string; details?: Record<string, unknown>; occurredAt?: Date },
+    source: Source | undefined,
+): Promise<MutationOutcome<ProgressEvent>> {
+    const { tx, goal, at } = ctx
+    const summary = requireTitle(input.summary, 'summary')
+    const occurredAt = input.occurredAt ?? at
+    if (occurredAt > at) {
+        throw new DomainValidationError('invalid_date', 'Progress cannot be in the future')
+    }
+    const event = await progressRepo.insert(
+        {
+            goalId: goal.id,
+            userId: goal.userId,
+            kind: 'progress',
+            summary,
+            details: input.details ?? {},
+            occurredAt,
+            ...sourceColumns(source),
+            sourceSuggestionId: source?.suggestionId ?? null,
+        },
+        tx,
+    )
+    return { result: event, changes: [], touched: true }
 }
 
 /**

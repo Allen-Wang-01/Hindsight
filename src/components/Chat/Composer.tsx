@@ -15,10 +15,20 @@ interface ComposerProps {
     autoFocus?: boolean
     /** Lets the page focus the text box. */
     inputRef?: RefObject<HTMLTextAreaElement | null>
+    /** Text the box starts with; remount the composer (key) to change it. */
+    initialText?: string
 }
 
-const Composer = ({ onSend, streaming = false, onStop, placeholder = 'Message', autoFocus, inputRef }: ComposerProps) => {
-    const [text, setText] = useState('')
+const Composer = ({
+    onSend,
+    streaming = false,
+    onStop,
+    placeholder = 'Message',
+    autoFocus,
+    inputRef,
+    initialText = '',
+}: ComposerProps) => {
+    const [text, setText] = useState(initialText)
     const [faults, setFaults] = useState('')
     const [sending, setSending] = useState(false)
     const ownRef = useRef<HTMLTextAreaElement>(null)

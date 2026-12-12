@@ -10,6 +10,8 @@ import { DomainValidationError, NotFoundError } from './errors.js'
 export interface Source {
     sessionId?: string
     runId?: string
+    /** The feed card whose "Do it" made the write. */
+    suggestionId?: string
 }
 
 export interface MutationOptions {
@@ -83,6 +85,7 @@ export async function mutateGoal<T>(
                 occurredAt: at,
                 sourceSessionId: opts.source?.sessionId ?? null,
                 sourceRunId: opts.source?.runId ?? null,
+                sourceSuggestionId: opts.source?.suggestionId ?? null,
             })),
             tx,
         )
