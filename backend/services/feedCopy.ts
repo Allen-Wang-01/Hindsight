@@ -15,7 +15,7 @@ const RECENT_TEXT_MAX = 300
 
 const log = createLogger('feed-copy')
 
-export type CardFacts = Record<string, string | number>
+export type CardFacts = Record<string, string | number | string[]>
 
 export interface CardToWrite {
     kind: string
@@ -99,6 +99,14 @@ export function templateCopy(kind: string, facts: CardFacts): CardCopy {
                 body: `This has come up ${facts['occurrences']} times in ${goal}. I can help you try a different approach.`,
                 chatOpener: `"${facts['blockerTitle']}" keeps coming up. Can we work on it?`,
             }
+        case 'progress': {
+            const weak = Array.isArray(facts['weakPoints']) ? facts['weakPoints'] : []
+            return {
+                title: `Record your progress on "${goal}"`,
+                body: `${String(facts['summary'] ?? '')}${weak.length > 0 ? ` · Weak points: ${weak.join(', ')}` : ''}`,
+                chatOpener: `Let's go over what I practised for "${goal}".`,
+            }
+        }
         default:
             return { title: `Check in on "${goal}"`, body: 'I have a suggestion for this goal.', chatOpener: `Let's talk about "${goal}".` }
     }

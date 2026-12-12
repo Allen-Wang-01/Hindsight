@@ -127,3 +127,13 @@ export async function listWithEvidence(
         .where(eq(progressEvents.goalId, goalId))
     return rows
 }
+
+/** Goals of the user that have progress recorded in this conversation. */
+export async function listGoalIdsBySessionByUser(userId: string, sessionId: string, db: Db = pg): Promise<string[]> {
+    const rows = await db
+        .selectDistinct({ goalId: progressEvents.goalId })
+        .from(progressEvents)
+        .where(and(eq(progressEvents.userId, userId), eq(progressEvents.sourceSessionId, sessionId)))
+    return rows.map((r) => r.goalId)
+}
+

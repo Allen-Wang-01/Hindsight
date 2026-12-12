@@ -244,9 +244,9 @@ describe('summarizeSession', () => {
         const { goal, session } = await conversation()
         const { client, create } = fakeText('Moved JLPT N3 to December because of a house move in July.')
 
-        expect(await summarizeSession(user.id, session.id, { db: t.db, client, embed: fakeEmbed(), trace: false })).toBe(
-            'summarized',
-        )
+        expect(await summarizeSession(user.id, session.id, { db: t.db, client, embed: fakeEmbed(), trace: false })).toMatchObject({
+            status: 'summarized',
+        })
         expect(create.mock.calls[0]![0].input).toContain('(action noted: Proposed a goal change)')
         expect((await sessionRepo.findById(user.id, session.id, t.db))?.summary).toBe(
             'Moved JLPT N3 to December because of a house move in July.',
@@ -256,9 +256,9 @@ describe('summarizeSession', () => {
         ])
 
         // Nothing new since: no second call.
-        expect(await summarizeSession(user.id, session.id, { db: t.db, client, embed: fakeEmbed(), trace: false })).toBe(
-            'skipped',
-        )
+        expect(await summarizeSession(user.id, session.id, { db: t.db, client, embed: fakeEmbed(), trace: false })).toMatchObject({
+            status: 'skipped',
+        })
         expect(create).toHaveBeenCalledTimes(1)
     })
 
@@ -270,7 +270,7 @@ describe('summarizeSession', () => {
         await sessionRepo.touch(session.id, clock, t.db)
         expect(
             await summarizeSession(user.id, session.id, { db: t.db, client: fakeText('NONE').client, embed: fakeEmbed(), trace: false }),
-        ).toBe('empty')
+        ).toMatchObject({ status: 'empty' })
         expect((await sessionRepo.findById(user.id, session.id, t.db))?.summary).toBe('')
         expect(await evidenceRows()).toEqual([])
     })

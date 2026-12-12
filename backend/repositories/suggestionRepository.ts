@@ -12,7 +12,20 @@ import {
 import type { Db } from '../db/types.js'
 
 export type SuggestionPatch = Partial<
-    Pick<Suggestion, 'status' | 'dismissReason' | 'dismissNote' | 'snoozedUntil' | 'resolvedAt'>
+    Pick<
+        Suggestion,
+        | 'status'
+        | 'dismissReason'
+        | 'dismissNote'
+        | 'snoozedUntil'
+        | 'resolvedAt'
+        | 'title'
+        | 'body'
+        | 'chatOpener'
+        | 'facts'
+        | 'basis'
+        | 'actions'
+    >
 >
 
 const OPEN_STATUSES: SuggestionStatus[] = ['active', 'snoozed']
@@ -42,6 +55,15 @@ export async function listOpenByUser(userId: string, db: Db = pg): Promise<Sugge
         .select()
         .from(suggestions)
         .where(and(eq(suggestions.userId, userId), inArray(suggestions.status, OPEN_STATUSES)))
+}
+
+/** The user's cards with these dedupe keys, in any status. */
+export async function findByDedupeKeys(userId: string, keys: string[], db: Db = pg): Promise<Suggestion[]> {
+    if (keys.length === 0) return []
+    return db
+        .select()
+        .from(suggestions)
+        .where(and(eq(suggestions.userId, userId), inArray(suggestions.dedupeKey, keys)))
 }
 
 /** Which of these dedupe keys the user already has a card for, in any status. */

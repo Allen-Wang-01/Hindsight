@@ -4,7 +4,7 @@
  * Usage:
  *   cd backend
  *   npx tsx scripts/consolidate.ts --goal <goalId>       # embed and summarize one goal's progress (repeatable)
- *   npx tsx scripts/consolidate.ts --session <sessionId> # summarize one conversation (repeatable)
+ *   npx tsx scripts/consolidate.ts --session <sessionId> # summarize one conversation, infer goal links and progress cards (repeatable)
  *   npx tsx scripts/consolidate.ts --all                 # every goal, and every conversation with new messages
  *   npx tsx scripts/consolidate.ts --sweep               # one sweep as the server runs it (all users, idle rule applies)
  *
@@ -58,7 +58,8 @@ async function main(): Promise<void> {
         console.log(`goal ${goalId}: embedded ${result.embedded}, folded into summary ${result.summarized}`)
     }
     for (const sessionId of sessionIds) {
-        console.log(`session ${sessionId}: ${await summarizeSession(user.id, sessionId)}`)
+        const r = await summarizeSession(user.id, sessionId)
+        console.log(`session ${sessionId}: ${r.status}, inferred goal links ${r.linkedGoals}, progress cards ${r.cards}`)
     }
 }
 

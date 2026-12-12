@@ -548,7 +548,7 @@ describe('DELETE /:sessionId', () => {
 
         expect((await get(`/${sessionId}`)).status).toBe(404)
         expect((await remove(sessionId)).status).toBe(404)
-        expect(await summarizeSession(user.id, sessionId, { db: t.db, trace: false })).toBe('skipped')
+        expect(await summarizeSession(user.id, sessionId, { db: t.db, trace: false })).toMatchObject({ status: 'skipped' })
     })
 
     it('keeps progress and pending proposals made in the conversation', async () => {
