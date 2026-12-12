@@ -45,6 +45,8 @@ export const sessions = pgTable(
         // Conversation summary for retrieval; empty when nothing goal-related was said. Business time.
         summary: text('summary'),
         summarizedAt: timestamp('summarized_at', { withTimezone: true }),
+        // The feed card this conversation was opened from.
+        originSuggestionId: text('origin_suggestion_id'),
         createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
         updatedAt: timestamp('updated_at', { withTimezone: true })
             .notNull()
@@ -106,10 +108,10 @@ export const messageToolCalls = pgTable(
     ],
 )
 
-export const SESSION_GOAL_SOURCES = ['tool', 'preload'] as const
+export const SESSION_GOAL_SOURCES = ['tool', 'preload', 'inferred'] as const
 export type SessionGoalSource = (typeof SESSION_GOAL_SOURCES)[number]
 
-/** Which goals a conversation was about: a goal tool call on it, or the goal preloaded into a new conversation. */
+/** Which goals a conversation was about: a goal tool call, a goal preloaded into a new conversation, or inferred after it. */
 export const sessionGoals = pgTable(
     'session_goals',
     {

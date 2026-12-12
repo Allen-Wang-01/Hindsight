@@ -31,6 +31,8 @@ export const memoryChanges = pgTable(
         occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
         sourceSessionId: text('source_session_id'),
         sourceRunId: text('source_run_id'),
+        // Set when the change came from a feed card's "Do it".
+        sourceSuggestionId: text('source_suggestion_id'),
         createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     },
     (t) => [index('memory_changes_goal_occurred_idx').on(t.goalId, t.occurredAt.desc())],

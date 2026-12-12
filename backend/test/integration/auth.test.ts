@@ -41,6 +41,7 @@ vi.mock('../../repositories/userRepository.js', async () => {
                 email,
                 passwordHash: input.passwordHash,
                 refreshTokenHash: null,
+                reflectedAt: null,
                 createdAt: new Date(),
                 updatedAt: new Date(),
             };
