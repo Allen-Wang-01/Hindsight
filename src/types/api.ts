@@ -358,3 +358,28 @@ export interface WeekOverview {
         progressThisWeek: number
     }[]
 }
+
+export type FeedCardSource = 'rule' | 'extraction' | 'reflection'
+
+export type DismissReason = 'not_now' | 'not_relevant' | 'already_done'
+
+export interface FeedCard {
+    id: string
+    source: FeedCardSource
+    kind: string
+    goal: GoalRef | null
+    title: string
+    body: string
+    facts: Record<string, unknown>
+    chatOpener: string | null
+    raisedAt: string
+}
+
+export interface FeedResponse {
+    cards: FeedCard[]
+}
+
+export interface DismissResult {
+    id: string
+    status: 'snoozed' | 'dismissed'
+}

@@ -1,10 +1,11 @@
-// Scoped by sessionId; callers verify session ownership first.
+// Scoped by sessionId; callers verify session ownership first. Functions named ...ByUser filter by the owner themselves.
 import { randomUUID } from 'node:crypto'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq } from 'drizzle-orm'
 import { pg } from '../db/client.js'
 import {
     messageToolCalls,
     messages,
+    sessions,
     type Message,
     type MessageToolCall,
     type NewMessage,
@@ -89,6 +90,18 @@ export async function listBySession(sessionId: string, db: Db = pg): Promise<Mes
     }
 
     return rows.map((row) => ({ ...row, toolCalls: sortCalls(byMessage.get(row.id) ?? []) }))
+}
+
+/** The text of the user's latest messages across their conversations, newest first. */
+export async function listRecentUserTextsByUser(userId: string, limit: number, db: Db = pg): Promise<string[]> {
+    const rows = await db
+        .select({ content: messages.content })
+        .from(messages)
+        .innerJoin(sessions, eq(sessions.id, messages.sessionId))
+        .where(and(eq(sessions.userId, userId), eq(messages.role, 'user')))
+        .orderBy(desc(messages.occurredAt))
+        .limit(limit)
+    return rows.map((r) => r.content)
 }
 
 function sortCalls(calls: MessageToolCall[]): MessageToolCall[] {

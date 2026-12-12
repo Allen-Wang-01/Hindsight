@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { goalKeys, setTodoStatus } from '../api/goals'
 import { trackingKeys } from '../api/tracking'
+import { feedKeys } from '../api/feed'
 import type { GoalDetail, Todo, WeekOverview } from '../types/api'
 import { getApiErrorMessage } from '../utils/apiErrorMessage'
 
@@ -63,6 +64,7 @@ export function useTodoToggle() {
         onSettled: () => {
             void queryClient.invalidateQueries({ queryKey: goalKeys.all })
             void queryClient.invalidateQueries({ queryKey: trackingKeys.all })
+            void queryClient.invalidateQueries({ queryKey: feedKeys.all })
         },
         // Roll back right away instead of retrying.
         retry: false,

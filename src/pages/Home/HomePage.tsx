@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { conversationKeys, sendMessage } from '../../api/conversations'
 import { getGoal, goalKeys } from '../../api/goals'
 import Composer from '../../components/Chat/Composer'
+import FeedList from '../../components/Feed/FeedList'
 import { getApiErrorMessage } from '../../utils/apiErrorMessage'
 import type { ChatLocationState } from '../Chat/ChatPage'
 import styles from './HomePage.module.scss'
@@ -69,10 +70,7 @@ const HomePage = () => {
 
             <section className={styles.feed} aria-label="Feed">
                 <h2 className={styles.feedTitle}>For you</h2>
-                <div className={styles.feedPlaceholder}>
-                    Your agent will surface suggestions here — stalled goals, upcoming reviews, things it can do for
-                    you.
-                </div>
+                <FeedList />
             </section>
         </div>
     )

@@ -1,0 +1,124 @@
+@use '../../styles/token' as t;
+
+.list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.card {
+    padding: 16px 18px 14px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-md;
+    background: t.$color-surface;
+    box-shadow: t.$shadow-sm;
+}
+
+.goal {
+    display: inline-block;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: t.$color-ink-mute;
+    text-decoration: none;
+
+    &:hover {
+        color: t.$color-accent-deep;
+        text-decoration: underline;
+    }
+}
+
+.title {
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-weight: 500;
+    color: t.$color-ink;
+}
+
+.body {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: t.$color-ink-soft;
+}
+
+.actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.dismissWrap {
+    position: relative;
+}
+
+.secondaryButton {
+    padding: 6px 12px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-sm;
+    background: transparent;
+    color: t.$color-ink-soft;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+
+    &:hover {
+        background: t.$color-surface-sunk;
+    }
+}
+
+.dismissMenu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    width: 220px;
+    padding: 4px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-sm;
+    background: t.$color-surface;
+    box-shadow: t.$shadow-md;
+}
+
+.dismissAction {
+    padding: 7px 10px;
+    border: none;
+    border-radius: t.$radius-sm;
+    background: transparent;
+    color: t.$color-ink;
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+        background: t.$color-surface-sunk;
+    }
+}
+
+.dismissNote {
+    margin: 4px 2px 2px;
+    padding: 6px 8px;
+    border: 1px solid t.$color-border;
+    border-radius: t.$radius-sm;
+    background: t.$color-surface;
+    color: t.$color-ink;
+    font: inherit;
+    font-size: 16px; // 16px keeps iOS Safari from zooming on focus.
+
+    &:focus {
+        outline: none;
+        border-color: t.$color-border-strong;
+    }
+}
+
+.empty {
+    padding: 20px;
+    border: 1px dashed t.$color-border-strong;
+    border-radius: t.$radius-md;
+    color: t.$color-ink-soft;
+    font-size: 14px;
+    line-height: 1.5;
+}

@@ -12,6 +12,7 @@ import goalRouter from './routes/goals.js'
 import trackingRouter from './routes/tracking.js'
 import proposalRouter from './routes/proposals.js'
 import userMemoryRouter from './routes/userMemory.js'
+import feedRouter from './routes/feed.js'
 import { installShutdownHandlers, registerShutdownStep } from './lib/shutdown.js'
 import { memoryUpkeepEnabled, startMemoryUpkeep } from './services/memoryUpkeep.js'
 dotenv.config();
@@ -40,6 +41,7 @@ app.use('/api/goals', goalRouter)
 app.use('/api/tracking', trackingRouter)
 app.use('/api/proposals', proposalRouter)
 app.use('/api/user-memory', userMemoryRouter)
+app.use('/api/feed', feedRouter)
 
 app.use((err, req, res, next) => {
     res.status(500).json({ message: "Internal Server Error" });

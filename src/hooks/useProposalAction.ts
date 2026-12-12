@@ -4,6 +4,7 @@ import { conversationKeys } from '../api/conversations'
 import { goalKeys } from '../api/goals'
 import { confirmProposal, rejectProposal } from '../api/proposals'
 import { trackingKeys } from '../api/tracking'
+import { feedKeys } from '../api/feed'
 import { getApiErrorMessage } from '../utils/apiErrorMessage'
 
 type Action = 'confirm' | 'reject'
@@ -25,6 +26,7 @@ export function useProposalAction() {
             void queryClient.invalidateQueries({ queryKey: conversationKeys.all })
             void queryClient.invalidateQueries({ queryKey: goalKeys.all })
             void queryClient.invalidateQueries({ queryKey: trackingKeys.all })
+            void queryClient.invalidateQueries({ queryKey: feedKeys.all })
         },
     })
 }
