@@ -72,7 +72,20 @@ const FeedList = () => {
         },
     })
 
-    if (isPending) return null
+    if (isPending) {
+        return (
+            <div className={styles.list} aria-busy="true" aria-label="Loading suggestions">
+                {[0, 1].map((i) => (
+                    <div key={i} className={`${styles.card} ${styles.placeholder}`} aria-hidden="true">
+                        <span className={`${styles.bar} ${styles.barShort}`} />
+                        <span className={`${styles.bar} ${styles.barTitle}`} />
+                        <span className={styles.bar} />
+                        <span className={`${styles.bar} ${styles.barLong}`} />
+                    </div>
+                ))}
+            </div>
+        )
+    }
     if (isError) return <div className={styles.empty}>Could not load suggestions.</div>
     if (data.cards.length === 0) return <div className={styles.empty}>Nothing needs you right now.</div>
 

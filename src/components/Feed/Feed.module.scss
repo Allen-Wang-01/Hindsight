@@ -168,3 +168,49 @@
     font-size: 14px;
     line-height: 1.5;
 }
+
+// Loading placeholder: card-shaped, with soft bars in place of text.
+.placeholder {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    animation: breathe 1.4s t.$ease-soft infinite alternate;
+}
+
+.bar {
+    display: block;
+    width: 80%;
+    height: 12px;
+    border-radius: 6px;
+    background: t.$color-surface-sunk;
+}
+
+.barShort {
+    width: 25%;
+    height: 10px;
+}
+
+.barTitle {
+    width: 55%;
+    height: 16px;
+}
+
+.barLong {
+    width: 65%;
+}
+
+@keyframes breathe {
+    from {
+        opacity: 1;
+    }
+
+    to {
+        opacity: 0.55;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .placeholder {
+        animation: none;
+    }
+}
